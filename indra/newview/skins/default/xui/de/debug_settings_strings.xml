@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Standardmodus nach einem bestätigten Region-Full-Teleport-Fehler: 0 = Einzelteleport, 1 = Mehrfachteleport (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Rechteck für den Teleport-Wiederholungsstatus-Floater</string>
 	<string name="AllynBoldGroupModerator">Sollte der Chat des Gruppenmoderators fett angezeigt werden?</string>
+	<string name="AllynHideAllGroupNotices">Wenn aktiv, werden Gruppenbenachrichtigungen ausgeblendet und neue nicht angezeigt. Die Hinweis-Einstellung jeder Gruppe bleibt unverändert.</string>
 	<string name="AllynLastNotifiedVersion">Letzte Site-Version, über die der Betrachter bereits benachrichtigt wurde (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Erfassungsempfindlichkeit der Makro-Zielhilfe (0–100 Prozent des halben vertikalen Sichtfelds)</string>
 	<string name="AllynMacroAimAssistEnabled">Aktiviert die Makro-Zielhilfe (ALT + O im Mouselook, erfordert DebugRenderHitboxes)</string>
@@ -286,7 +287,7 @@
 	<string name="AvatarRotateThresholdFast">Winkel zwischen der Blickrichtung des Avatars und der Blickrichtung der Kamera, bei der sich der Avatar bei schneller Bewegung in die gleiche Richtung wie die Kamera dreht (Grad).</string>
 	<string name="AvatarRotateThresholdSlow">Winkel zwischen der Blickrichtung des Avatars und der Blickrichtung der Kamera, bei der sich der Avatar bei langsamer Bewegung in die gleiche Richtung wie die Kamera dreht (Grad).</string>
 	<string name="BackgroundChatColor">Farbe des Hintergrunds der Chat-Blase</string>
-	<string name="BackgroundYieldTime">Zeitspanne, um jeden Frame anderen Anwendungen zur Verfügung zu stellen, wenn SL nicht das Vordergrundfenster ist (Millisekunden)</string>
+	<string name="BackgroundYieldTime">Bildzeitbudget, wenn der Viewer nicht das Vordergrundfenster ist (Millisekunden). Ein sichtbares Hintergrundfenster nutzt höchstens 16. 0 hebt das Limit auf.</string>
 	<string name="BasicHelpRect">Rechteck für Hilfefenster</string>
 	<string name="BeaconsKeepVisible">Schalten Sie BeaconsVisible nicht aus, wenn der Beacons-Floater geschlossen ist</string>
 	<string name="BeaconsVisible">Beacons/Hervorhebungen anzeigen</string>

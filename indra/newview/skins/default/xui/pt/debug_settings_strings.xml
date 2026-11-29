@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Modo padrão após uma falha confirmada de teletransporte em toda a região: 0 = teletransporte único, 1 = teletransporte múltiplo (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Retângulo para o flutuador de status Teleport Retry</string>
 	<string name="AllynBoldGroupModerator">O bate-papo do moderador do grupo deve ser exibido em negrito</string>
+	<string name="AllynHideAllGroupNotices">Quando marcado, as notificações de aviso de grupo ficam ocultas e novas não aparecem. A opção de avisos de cada grupo não é alterada.</string>
 	<string name="AllynLastNotifiedVersion">Última versão do site sobre a qual o visualizador já foi notificado (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Sensibilidade de aquisição assistida por mira macro (0-100 por cento da metade do campo de visão vertical)</string>
 	<string name="AllynMacroAimAssistEnabled">Ativa o assistente de mira Macro (ALT + O no mouselook, requer DebugRenderHitboxes)</string>
@@ -286,7 +287,7 @@
 	<string name="AvatarRotateThresholdFast">Ângulo entre o avatar e a câmera em que o avatar vira para a mesma direção da câmera, ao se mover rapidamente (graus)</string>
 	<string name="AvatarRotateThresholdSlow">Ângulo entre o avatar e a câmera em que o avatar vira para a mesma direção da câmera, ao se mover lentamente (graus)</string>
 	<string name="BackgroundChatColor">Cor do fundo do balão de bate-papo</string>
-	<string name="BackgroundYieldTime">Quantidade de tempo para entregar cada quadro para outros aplicativos quando SL não é a janela de primeiro plano (milissegundos)</string>
+	<string name="BackgroundYieldTime">Tempo de quadro quando o viewer não é a janela em primeiro plano (milissegundos). Uma janela visível em segundo plano usa no máximo 16. Use 0 para tirar o limite.</string>
 	<string name="BasicHelpRect">Retângulo para janela de ajuda</string>
 	<string name="BeaconsKeepVisible">Não desligue BeaconsVisible quando o flutuador de beacons estiver fechado</string>
 	<string name="BeaconsVisible">Mostrar beacons/destaque</string>

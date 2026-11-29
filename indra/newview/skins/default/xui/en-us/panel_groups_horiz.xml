@@ -2,6 +2,7 @@
 <panel border="true" bottom="-371" height="300" left="280" mouse_opaque="true"
      name="groups" width="350">
 	<filter_editor bottom="-28" enabled="true" follows="left|top" font="SansSerif" height="18" left="5" name="group_search_lineedit" label="Group Search" tool_tip="The group name you want to search for" width="160"/>
+	<check_box bottom="-28" control_name="AllynHideAllGroupNotices" follows="left|top" font="SansSerifSmall" height="18" left="173" name="hide_group_notices" label="Hide notices" tool_tip="Hide notifications from every group. New group notices are not received until this is unchecked." width="170"/>
 	<scroll_list background_visible="true" bottom="109" column_padding="0" draw_border="true"
 	     draw_heading="true" draw_stripes="true" enabled="true"
 	     follows="left|top|right|bottom" left="5" mouse_opaque="true"

@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Modalità predefinita dopo un errore di teletrasporto confermato per l'intera regione: 0 = teletrasporto singolo, 1 = teletrasporto multiplo (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Rettangolo per il galleggiante dello stato Nuovo tentativo di teletrasporto</string>
 	<string name="AllynBoldGroupModerator">La chat del moderatore del gruppo deve essere visualizzata in grassetto</string>
+	<string name="AllynHideAllGroupNotices">Se selezionato, le notifiche degli avvisi di gruppo vengono nascoste e non ne compaiono di nuove. L'impostazione avvisi di ogni gruppo resta invariata.</string>
 	<string name="AllynLastNotifiedVersion">Ultima versione del sito di cui il visualizzatore ha già ricevuto notifica (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Sensibilità di acquisizione della mira assistita macro (0-100% della metà del campo visivo verticale)</string>
 	<string name="AllynMacroAimAssistEnabled">Abilita l'assistenza alla mira macro (ALT + O in mouselook, richiede DebugRenderHitboxes)</string>
@@ -286,7 +287,7 @@
 	<string name="AvatarRotateThresholdFast">Angolo tra il fronte dell'avatar e quello della fotocamera in cui l'avatar si gira per guardare nella stessa direzione della fotocamera, quando si muove velocemente (gradi)</string>
 	<string name="AvatarRotateThresholdSlow">Angolo tra il fronte dell'avatar e quello della fotocamera in cui l'avatar si gira per guardare nella stessa direzione della fotocamera, quando si muove lentamente (gradi)</string>
 	<string name="BackgroundChatColor">Colore dello sfondo della bolla di chat</string>
-	<string name="BackgroundYieldTime">Quantità di tempo necessaria per cedere ogni fotogramma ad altre applicazioni quando SL non è la finestra in primo piano (millisecondi)</string>
+	<string name="BackgroundYieldTime">Budget di tempo del fotogramma quando il viewer non è la finestra in primo piano (millisecondi). Una finestra visibile in background usa al massimo 16. 0 toglie il limite.</string>
 	<string name="BasicHelpRect">Rettangolo per la finestra della guida</string>
 	<string name="BeaconsKeepVisible">Non disattivare BeaconsVisible quando il floater dei beacon è chiuso</string>
 	<string name="BeaconsVisible">Mostra beacon/evidenziazione</string>

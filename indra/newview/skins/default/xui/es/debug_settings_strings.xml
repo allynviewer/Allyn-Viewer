@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Modo predeterminado después de una falla confirmada de teletransporte en toda la región: 0 = teletransporte único, 1 = teletransporte múltiple (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Rectángulo para el flotador de estado de reintento de teletransporte</string>
 	<string name="AllynBoldGroupModerator">¿El chat del moderador del grupo debería aparecer en negrita?</string>
+	<string name="AllynHideAllGroupNotices">Si está marcado, se ocultan las notificaciones de avisos de grupo y no aparecen otras nuevas. No cambia la opción de avisos de cada grupo.</string>
 	<string name="AllynLastNotifiedVersion">Última versión del sitio sobre la que el espectador ya notificó (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Sensibilidad de adquisición de asistencia de objetivo macro (0-100 por ciento de la mitad del campo de visión vertical)</string>
 	<string name="AllynMacroAimAssistEnabled">Habilita la asistencia de puntería de macro (ALT + O en la vista del mouse, requiere DebugRenderHitboxes)</string>
@@ -286,7 +287,7 @@
 	<string name="AvatarRotateThresholdFast">Ángulo entre el avatar que mira y la cámara en el que el avatar gira para mirar en la misma dirección que la cámara, cuando se mueve rápido (grados)</string>
 	<string name="AvatarRotateThresholdSlow">Ángulo entre el avatar que mira y la cámara en el que el avatar gira para mirar en la misma dirección que la cámara, cuando se mueve lentamente (grados)</string>
 	<string name="BackgroundChatColor">Color del fondo de la burbuja de chat</string>
-	<string name="BackgroundYieldTime">Cantidad de tiempo para ceder cada fotograma a otras aplicaciones cuando SL no es la ventana de primer plano (milisegundos)</string>
+	<string name="BackgroundYieldTime">Presupuesto de tiempo de cuadro cuando el viewer no es la ventana de primer plano (milisegundos). Una ventana visible en segundo plano usa como máximo 16. Use 0 para quitar el límite.</string>
 	<string name="BasicHelpRect">Rectángulo para ventana de ayuda</string>
 	<string name="BeaconsKeepVisible">No apagues BeaconsVisible cuando el flotador de balizas esté cerrado</string>
 	<string name="BeaconsVisible">Mostrar balizas/resaltado</string>

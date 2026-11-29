@@ -1050,15 +1050,27 @@ bool LLAppViewer::mainLoop()
 					   || (gViewerWindow && !gViewerWindow->getWindow()->getVisible())
 						|| (!gFocusMgr.getAppHasFocus() && !AIFilePicker::activePicker) )
 				{
-					static LLCachedControl<S32> s_bacground_yeild_time(gSavedSettings, "BackgroundYieldTime", 40);
+					static LLCachedControl<S32> s_bacground_yeild_time(gSavedSettings, "BackgroundYieldTime", 0);
 					S32 milliseconds_to_sleep = llclamp((S32)s_bacground_yeild_time, 0, 1000);
 					if (milliseconds_to_sleep > 0)
 					{
 						if(LLStartUp::getStartupState() >= STATE_LOGIN_AUTH_INIT && LLStartUp::getStartupState() < STATE_STARTED)
 							milliseconds_to_sleep = llmin(milliseconds_to_sleep,250);
-						ms_sleep(milliseconds_to_sleep);
-						LLAppViewer::getTextureCache()->pause();
-						LLAppViewer::getImageDecodeThread()->pause();
+						const bool window_on_screen = !gNoRender
+							&& gViewerWindow
+							&& gViewerWindow->getWindow()->getVisible()
+							&& !gViewerWindow->getWindow()->getMinimized();
+						if (window_on_screen)
+						{
+							milliseconds_to_sleep = llmin(milliseconds_to_sleep, 16);
+						}
+						const S32 elapsed_ms = (S32)(frameTimer.getElapsedTimeF64() * 1000.0);
+						if (elapsed_ms < milliseconds_to_sleep)
+						{
+							ms_sleep((U32)(milliseconds_to_sleep - elapsed_ms));
+							LLAppViewer::getTextureCache()->pause();
+							LLAppViewer::getImageDecodeThread()->pause();
+						}
 					}
 				}
 				if (gRandomizeFramerate)

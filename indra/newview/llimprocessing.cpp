@@ -749,6 +749,10 @@ void LLIMProcessing::processNewMessage(const LLUUID& from_id,
 	case IM_GROUP_NOTICE:
 	case IM_GROUP_NOTICE_REQUESTED:
 		{
+			if (dialog != IM_GROUP_NOTICE_REQUESTED && gSavedSettings.getBOOL("AllynHideAllGroupNotices"))
+			{
+				break;
+			}
 			LL_INFOS("Messaging") << "Received IM_GROUP_NOTICE message." << LL_ENDL;
             LLUUID agent_id;
             U8 has_inventory;

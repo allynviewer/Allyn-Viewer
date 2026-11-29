@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2002&license=viewergpl$
  * 
  * Copyright (c) 2002-2009, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * Second Life Viewer Source Code
  * The source code in this file ("Source Code") is provided by Linden Lab
@@ -82,6 +83,7 @@ protected:
 	void enableButtons();
 	void onGroupSortChanged();
 	void onGroupList();
+	void onHideAllGroupNotices();
 	static void onBtnInvite(void* userdata);
 	void invite();
 	std::string mLastGroupSearch;

@@ -508,13 +508,28 @@ void LLGroupNotifyBox::close()
 		gNotifyBoxView->layoutStack();
 	}
 }
+static void on_hide_all_group_notices(const LLSD& value)
+{
+	if (value.asBoolean() && gNotifyBoxView)
+	{
+		gNotifyBoxView->closeGroupNotices();
+	}
+}
 void LLGroupNotifyBox::initClass()
 {
 	LLNotificationChannel::buildChannel("Group Notifications", "Visible", LLNotificationFilters::filterBy<std::string>(&LLNotification::getType, "groupnotify"));
 	LLNotifications::instance().getChannel("Group Notifications")->connectChanged(&LLGroupNotifyBox::onNewNotification);
+	if (LLControlVariable* control = gSavedSettings.getControl("AllynHideAllGroupNotices"))
+	{
+		control->getSignal()->connect(boost::bind(&on_hide_all_group_notices, _2));
+	}
 }
 bool LLGroupNotifyBox::onNewNotification(const LLSD& notify)
 {
+	if (gSavedSettings.getBOOL("AllynHideAllGroupNotices"))
+	{
+		return false;
+	}
 	if (LLNotificationPtr notification = LLNotifications::instance().find(notify["id"].asUUID()))
 	{
 		const LLSD& payload = notification->getPayload();

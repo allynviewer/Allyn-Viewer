@@ -2014,6 +2014,18 @@ void LLNotifyBoxView::closeAll()
 	}
 	layoutStack();
 }
+void LLNotifyBoxView::closeGroupNotices()
+{
+	LLView::child_list_t boxes(*getChildList());
+	for (LLView* view : boxes)
+	{
+		if (isGroupNotifyBox(view))
+		{
+			close_notify_box(view);
+		}
+	}
+	layoutStack();
+}
 void LLNotifyBoxView::closeOne(const LLUUID& id)
 {
 	if (id.isNull())

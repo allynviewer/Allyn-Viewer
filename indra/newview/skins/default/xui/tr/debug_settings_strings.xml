@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Onaylanmış bir bölge tam ışınlanma hatasından sonra varsayılan mod: 0 = tek ışınlanma, 1 = çoklu ışınlanma (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Işınlanmayı Yeniden Deneme durum göstergesi için dikdörtgen</string>
 	<string name="AllynBoldGroupModerator">Grup moderatörü sohbeti kalın harflerle gösterilmeli mi?</string>
+	<string name="AllynHideAllGroupNotices">İşaretliyken grup bildirimleri gizlenir ve yenileri gösterilmez. Her grubun kendi bildirim ayarı değişmez.</string>
 	<string name="AllynLastNotifiedVersion">Görüntüleyicinin önceden bildirdiği son site sürümü (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Makro amaç desteği edinme hassasiyeti (dikey görüş alanının yarısının yüzde 0-100'ü)</string>
 	<string name="AllynMacroAimAssistEnabled">Makro hedefleme yardımını etkinleştirir (fare görünümünde ALT + O, DebugRenderHitbox'ları gerektirir)</string>
@@ -286,7 +287,7 @@
 	<string name="AvatarRotateThresholdFast">Avatara bakma ve kameraya bakma arasındaki, hızlı hareket ederken avatarın kamerayla aynı yöne döndüğü açı (derece)</string>
 	<string name="AvatarRotateThresholdSlow">Yavaş hareket ederken avatarın kamerayla aynı yöne döndüğü, avatara dönük ve kameraya dönük arasındaki açı (derece)</string>
 	<string name="BackgroundChatColor">Sohbet balonu arkaplanının rengi</string>
-	<string name="BackgroundYieldTime">SL ön plan penceresi olmadığında her karenin diğer uygulamalara aktarılması için geçen süre (milisaniye)</string>
+	<string name="BackgroundYieldTime">Görüntüleyici ön planda değilken kare süresi bütçesi (milisaniye). Ekranda görünen arka plan penceresi en fazla 16 kullanır. 0 sınırı kaldırır.</string>
 	<string name="BasicHelpRect">Yardım penceresi için dikdörtgen</string>
 	<string name="BeaconsKeepVisible">İşaret şamandırası kapalıyken BeaconsVisible'ı kapatmayın</string>
 	<string name="BeaconsVisible">İşaretleri / vurgulamayı göster</string>

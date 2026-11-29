@@ -17,4 +17,5 @@
 	<button label="Einladen..." name="Invite..."/>
 	<button label="Titel..." name="Titles..."/>
 	<filter_editor name="group_search_lineedit" label="Gruppensuche" tool_tip="Name der Gruppe, nach der gesucht werden soll"/>
+	<check_box name="hide_group_notices" label="Hinweise ausblenden" tool_tip="Blendet Benachrichtigungen aller Gruppen aus. Neue Gruppenhinweise werden nicht empfangen, solange dies aktiv ist."/>
 </panel>

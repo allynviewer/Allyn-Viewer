@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Default mode after a confirmed region-full teleport failure: 0 = single teleport, 1 = multiple teleport (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Rectangle for the Teleport Retry status floater</string>
 	<string name="AllynBoldGroupModerator">Should group moderator chat be displayed in bold</string>
+	<string name="AllynHideAllGroupNotices">When true, group notice notifications are hidden and new ones are not shown. Each group's own notice setting is left unchanged.</string>
 	<string name="AllynLastNotifiedVersion">Last site version the viewer already notified about (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Macro aim assist acquisition sensitivity (0-100 percent of half the vertical field of view)</string>
 	<string name="AllynMacroAimAssistEnabled">Enables the Macro aim assist (ALT + O in mouselook, requires DebugRenderHitboxes)</string>
@@ -286,7 +287,7 @@
 	<string name="AvatarRotateThresholdFast">Angle between avatar facing and camera facing at which avatar turns to face same direction as camera, when moving fast (degrees)</string>
 	<string name="AvatarRotateThresholdSlow">Angle between avatar facing and camera facing at which avatar turns to face same direction as camera, when moving slowly (degrees)</string>
 	<string name="BackgroundChatColor">Color of chat bubble background</string>
-	<string name="BackgroundYieldTime">Amount of time to yield every frame to other applications when SL is not the foreground window (milliseconds)</string>
+	<string name="BackgroundYieldTime">Frame time budget when the viewer is not the foreground window (milliseconds). An on-screen background window uses at most 16. Set to 0 to remove the limit.</string>
 	<string name="BasicHelpRect">Rectangle for help window</string>
 	<string name="BeaconsKeepVisible">Don't turn off BeaconsVisible when beacons floater is closed</string>
 	<string name="BeaconsVisible">Show beacons / highlighting</string>

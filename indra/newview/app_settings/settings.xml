@@ -3338,13 +3338,13 @@ This should be as low as possible, but too low may break functionality</string>
     <key>BackgroundYieldTime</key>
     <map>
       <key>Comment</key>
-      <string>Amount of time to yield every frame to other applications when SL is not the foreground window (milliseconds)</string>
+      <string>Frame time budget when the viewer is not the foreground window (milliseconds). An on-screen background window uses at most 16. Set to 0 to remove the limit.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>S32</string>
       <key>Value</key>
-      <integer>40</integer>
+      <integer>0</integer>
     </map>
     <key>FloaterBlacklistRect</key>
     <map>
@@ -13200,6 +13200,17 @@ This should be as low as possible, but too low may break functionality</string>
       <integer>1</integer>
       <key>Type</key>
       <string>S32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>AllynHideAllGroupNotices</key>
+    <map>
+      <key>Comment</key>
+      <string>When true, group notice notifications are hidden and new ones are not shown. Each group's own notice setting is left unchanged.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
       <key>Value</key>
       <integer>0</integer>
     </map>

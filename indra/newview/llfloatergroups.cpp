@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2002&license=viewergpl$
  * 
  * Copyright (c) 2002-2009, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * Second Life Viewer Source Code
  * The source code in this file ("Source Code") is provided by Linden Lab
@@ -35,6 +36,7 @@
 #include "hbfloatergrouptitles.h"
 #include "llagent.h"
 #include "llagentbenefits.h"
+#include "llviewercontrol.h"
 #include "llbutton.h"
 #include "llfloatergroupinvite.h"
 #include "llgroupactions.h"
@@ -208,9 +210,28 @@ BOOL LLPanelGroups::postBuild()
 	getChild<LLUICtrl>("Search...")->setCommitCallback(boost::bind(LLGroupActions::search));
 	childSetAction("Invite...", onBtnInvite, this);
 	getChild<LLUICtrl>("Titles...")->setCommitCallback(boost::bind(HBFloaterGroupTitles::toggle));
+	if (LLUICtrl* hide_notices = getChild<LLUICtrl>("hide_group_notices"))
+	{
+		hide_notices->setValue(gSavedSettings.getBOOL("AllynHideAllGroupNotices"));
+		hide_notices->setCommitCallback(boost::bind(&LLPanelGroups::onHideAllGroupNotices, this));
+	}
 	setDefaultBtn("IM");
 	reset();
 	return TRUE;
+}
+void LLPanelGroups::onHideAllGroupNotices()
+{
+	LLUICtrl* hide_notices = getChild<LLUICtrl>("hide_group_notices");
+	if (!hide_notices)
+	{
+		return;
+	}
+	gSavedSettings.setBOOL("AllynHideAllGroupNotices", hide_notices->getValue().asBoolean());
+	const std::string settings_file = gSavedSettings.getString("ClientSettingsFile");
+	if (!settings_file.empty())
+	{
+		gSavedSettings.saveToFile(settings_file, TRUE);
+	}
 }
 void LLPanelGroups::enableButtons()
 {

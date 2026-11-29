@@ -165,6 +165,7 @@ public:
 	void draw() override;
 	void bringToFront(const LLUUID& id);
 	void closeAll();
+	void closeGroupNotices();
 	void closeOne(const LLUUID& id);
 	S32 getOverflowCount() const;
 	S32 getAvailableStackHeight() const;

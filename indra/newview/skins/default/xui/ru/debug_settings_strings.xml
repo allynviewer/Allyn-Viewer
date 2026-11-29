@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Режим по умолчанию после подтвержденного сбоя телепорта во всем регионе: 0 = одиночный телепорт, 1 = множественный телепорт (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Прямоугольник для всплывающего сообщения о статусе повторной попытки телепортации.</string>
 	<string name="AllynBoldGroupModerator">Должен ли чат модератора группы отображаться жирным шрифтом?</string>
+	<string name="AllynHideAllGroupNotices">Если включено, уведомления групп скрываются и новые не показываются. Настройка уведомлений каждой группы не меняется.</string>
 	<string name="AllynLastNotifiedVersion">Последняя версия сайта, о которой зритель уже уведомил (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Чувствительность обнаружения макроприцеливания (0–100 процентов половины вертикального поля зрения)</string>
 	<string name="AllynMacroAimAssistEnabled">Включает помощь при прицеливании макроса (ALT + O в режиме мыши, требуется DebugRenderHitboxes)</string>
@@ -286,7 +287,7 @@
 	<string name="AvatarRotateThresholdFast">Угол между лицом аватара и лицом к камере, под которым аватар поворачивается в ту же сторону, что и камера, при быстром движении (градусы)</string>
 	<string name="AvatarRotateThresholdSlow">Угол между лицом аватара и лицом к камере, под которым аватар поворачивается в том же направлении, что и камера, при медленном движении (градусы)</string>
 	<string name="BackgroundChatColor">Цвет фона пузыря чата</string>
-	<string name="BackgroundYieldTime">Количество времени для передачи каждого кадра другим приложениям, когда SL не является окном переднего плана (миллисекунды)</string>
+	<string name="BackgroundYieldTime">Бюджет времени кадра, когда окно не на переднем плане (миллисекунды). Видимое фоновое окно использует не больше 16. 0 снимает ограничение.</string>
 	<string name="BasicHelpRect">Прямоугольник для окна справки</string>
 	<string name="BeaconsKeepVisible">Не отключать маяки. Видно, когда всплывающее окно маяков закрыто.</string>
 	<string name="BeaconsVisible">Показать маяки/подсветку</string>

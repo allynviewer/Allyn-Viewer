@@ -2,6 +2,7 @@
 <panel border="true" bottom="-371" height="300" left="280" mouse_opaque="true"
      name="groups" width="350">
 	<filter_editor bottom="-28" enabled="true" follows="left|top" font="SansSerif" height="18" left="10" name="group_search_lineedit" label="Group Search" tool_tip="The group name you want to search for" width="160"/>
+	<check_box bottom="-28" control_name="AllynHideAllGroupNotices" follows="left|top" font="SansSerifSmall" height="18" left="178" name="hide_group_notices" label="Hide notices" tool_tip="Hide notifications from every group. New group notices are not received until this is unchecked." width="170"/>
 	<scroll_list background_visible="true" bottom="45" column_padding="0" draw_border="true"
 	     draw_heading="true" draw_stripes="true" enabled="true"
 	     follows="left|top|right|bottom" left="10" mouse_opaque="true"
@@ -27,7 +28,7 @@
 	     mouse_opaque="false" name="groupcount" v_pad="0" width="248">
 		You belong to [COUNT] groups (of [MAX] max, [LEFT] left).
 	</text>
-	<pad bottom="-7" height="0" left="-90" width="1" />
+	<pad bottom="-37" height="0" left="-90" width="1" />
 	<button bottom_delta="-25" follows="top|right" font="SansSerif" height="22"
 	     label="IM/Call" left_delta="0" name="IM"
 	     tool_tip="Open Instant Message session" width="80" />

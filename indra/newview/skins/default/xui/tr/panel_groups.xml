@@ -17,4 +17,5 @@
 	<button name="Invite..." label="Davet et..." />
 	<button name="Titles..." label="Başlıklar..." />
 	<filter_editor name="group_search_lineedit" label="Grup ara" tool_tip="Aramak istediğiniz grubun adı"/>
+	<check_box name="hide_group_notices" label="Bildirimleri gizle" tool_tip="Tüm grup bildirimlerini gizler. İşaretliyken yeni grup bildirimleri alınmaz."/>
 </panel>

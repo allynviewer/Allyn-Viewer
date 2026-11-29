@@ -21,4 +21,5 @@
 	<button label="Invita..." name="Invite..."/>
 	<button label="Titoli..." name="Titles..."/>
 	<filter_editor name="group_search_lineedit" label="Cerca gruppo" tool_tip="Il nome del gruppo che vuoi cercare"/>
+	<check_box name="hide_group_notices" label="Nascondi avvisi" tool_tip="Nasconde le notifiche di tutti i gruppi. I nuovi avvisi non arrivano finché è selezionato."/>
 </panel>

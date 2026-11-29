@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Mode par défaut après un échec confirmé de téléportation dans toute la région : 0 = téléportation unique, 1 = téléportation multiple (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Rectangle pour le flotteur d'état de nouvelle tentative de téléportation</string>
 	<string name="AllynBoldGroupModerator">La discussion du modérateur de groupe doit-elle être affichée en gras</string>
+	<string name="AllynHideAllGroupNotices">Si coché, les notifications d'avis de groupe sont masquées et les nouvelles ne s'affichent pas. Le réglage d'avis de chaque groupe reste inchangé.</string>
 	<string name="AllynLastNotifiedVersion">Dernière version du site dont le spectateur a déjà été informé (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Sensibilité d'acquisition d'assistance à la visée macro (0 à 100 % de la moitié du champ de vision vertical)</string>
 	<string name="AllynMacroAimAssistEnabled">Active l'assistance à la visée macro (ALT + O dans mouselook, nécessite DebugRenderHitboxes)</string>
@@ -286,7 +287,7 @@
 	<string name="AvatarRotateThresholdFast">Angle entre l'avatar face à la caméra et celui auquel l'avatar se tourne pour faire face à la même direction que la caméra, lors d'un déplacement rapide (degrés)</string>
 	<string name="AvatarRotateThresholdSlow">Angle entre l'avatar et la caméra auquel l'avatar se tourne pour faire face à la même direction que la caméra, lorsqu'il se déplace lentement (degrés)</string>
 	<string name="BackgroundChatColor">Couleur du fond de la bulle de discussion</string>
-	<string name="BackgroundYieldTime">Temps nécessaire pour céder chaque image à d'autres applications lorsque SL n'est pas la fenêtre de premier plan (millisecondes)</string>
+	<string name="BackgroundYieldTime">Budget de temps d'image lorsque le viewer n'est pas la fenêtre au premier plan (millisecondes). Une fenêtre visible en arrière-plan utilise au plus 16. 0 retire la limite.</string>
 	<string name="BasicHelpRect">Rectangle pour la fenêtre d'aide</string>
 	<string name="BeaconsKeepVisible">Ne désactivez pas BeaconsVisible lorsque le flotteur des balises est fermé</string>
 	<string name="BeaconsVisible">Afficher les balises / surlignages</string>

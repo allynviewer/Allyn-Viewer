@@ -17,4 +17,5 @@
 	<button name="Invite..." label="Приглашать..." />
 	<button name="Titles..." label="Титулы..." />
 	<filter_editor name="group_search_lineedit" label="Поиск группы" tool_tip="Имя группы для поиска"/>
+	<check_box name="hide_group_notices" label="Скрыть уведомления" tool_tip="Скрывает уведомления всех групп. Новые уведомления не приходят, пока флажок включен."/>
 </panel>
