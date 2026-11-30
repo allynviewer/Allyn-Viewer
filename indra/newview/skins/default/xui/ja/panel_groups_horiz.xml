@@ -18,4 +18,5 @@
 	<button name="Titles..." label="タイトル..." />
 	<filter_editor name="group_search_lineedit" label="グループ検索" tool_tip="検索したいグループ名"/>
 	<check_box name="hide_group_notices" label="通知を隠す" tool_tip="すべてのグループの通知を隠します。オンの間、新しいグループ通知は受信されません。"/>
+	<check_box name="hide_group_chat" label="チャットなし" tool_tip="すべてのグループのプライベート会話を無効にします。オフにすると再び受信します。"/>
 </panel>

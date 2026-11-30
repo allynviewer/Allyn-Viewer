@@ -215,6 +215,11 @@ BOOL LLPanelGroups::postBuild()
 		hide_notices->setValue(gSavedSettings.getBOOL("AllynHideAllGroupNotices"));
 		hide_notices->setCommitCallback(boost::bind(&LLPanelGroups::onHideAllGroupNotices, this));
 	}
+	if (LLUICtrl* hide_chat = getChild<LLUICtrl>("hide_group_chat"))
+	{
+		hide_chat->setValue(gSavedSettings.getBOOL("AllynHideAllGroupChats"));
+		hide_chat->setCommitCallback(boost::bind(&LLPanelGroups::onHideAllGroupChats, this));
+	}
 	setDefaultBtn("IM");
 	reset();
 	return TRUE;
@@ -227,6 +232,20 @@ void LLPanelGroups::onHideAllGroupNotices()
 		return;
 	}
 	gSavedSettings.setBOOL("AllynHideAllGroupNotices", hide_notices->getValue().asBoolean());
+	const std::string settings_file = gSavedSettings.getString("ClientSettingsFile");
+	if (!settings_file.empty())
+	{
+		gSavedSettings.saveToFile(settings_file, TRUE);
+	}
+}
+void LLPanelGroups::onHideAllGroupChats()
+{
+	LLUICtrl* hide_chat = getChild<LLUICtrl>("hide_group_chat");
+	if (!hide_chat)
+	{
+		return;
+	}
+	gSavedSettings.setBOOL("AllynHideAllGroupChats", hide_chat->getValue().asBoolean());
 	const std::string settings_file = gSavedSettings.getString("ClientSettingsFile");
 	if (!settings_file.empty())
 	{

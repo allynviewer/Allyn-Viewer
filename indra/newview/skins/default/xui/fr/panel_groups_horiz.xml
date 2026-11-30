@@ -18,4 +18,5 @@
 	<button name="Titles..." label="Titres..."/>
 	<filter_editor name="group_search_lineedit" label="Rechercher un groupe" tool_tip="Nom du groupe que vous souhaitez rechercher"/>
 	<check_box name="hide_group_notices" label="Masquer les avis" tool_tip="Masque les notifications de tous les groupes. Les nouveaux avis ne sont pas reçus tant que cette case est cochée."/>
+	<check_box name="hide_group_chat" label="Sans chat" tool_tip="Désactive les conversations privées de tous les groupes. Décochez pour les recevoir à nouveau."/>
 </panel>

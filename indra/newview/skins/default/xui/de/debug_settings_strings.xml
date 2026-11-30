@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Standardmodus nach einem bestätigten Region-Full-Teleport-Fehler: 0 = Einzelteleport, 1 = Mehrfachteleport (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Rechteck für den Teleport-Wiederholungsstatus-Floater</string>
 	<string name="AllynBoldGroupModerator">Sollte der Chat des Gruppenmoderators fett angezeigt werden?</string>
+	<string name="AllynHideAllGroupChats">Wenn aktiv, werden private Gruppenunterhaltungen nicht empfangen. Die Chat-Einstellung jeder Gruppe bleibt unverändert.</string>
 	<string name="AllynHideAllGroupNotices">Wenn aktiv, werden Gruppenbenachrichtigungen ausgeblendet und neue nicht angezeigt. Die Hinweis-Einstellung jeder Gruppe bleibt unverändert.</string>
 	<string name="AllynLastNotifiedVersion">Letzte Site-Version, über die der Betrachter bereits benachrichtigt wurde (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Erfassungsempfindlichkeit der Makro-Zielhilfe (0–100 Prozent des halben vertikalen Sichtfelds)</string>

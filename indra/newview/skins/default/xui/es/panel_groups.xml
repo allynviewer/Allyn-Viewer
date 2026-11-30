@@ -22,4 +22,5 @@
 	<button label="Títulos..." name="Titles..."/>
 	<filter_editor name="group_search_lineedit" label="Buscar grupo" tool_tip="Nombre del grupo que deseas buscar"/>
 	<check_box name="hide_group_notices" label="Ocultar avisos" tool_tip="Oculta las notificaciones de todos los grupos. No se reciben avisos nuevos mientras esté marcado."/>
+	<check_box name="hide_group_chat" label="Sin chat" tool_tip="Desactiva las conversaciones privadas de todos los grupos. Desmarca para volver a recibirlas."/>
 </panel>

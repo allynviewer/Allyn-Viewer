@@ -1091,6 +1091,10 @@ void LLIMProcessing::processNewMessage(const LLUUID& from_id,
 	case IM_SESSION_SEND:
 	{
 		if (!is_linden && is_do_not_disturb) return;
+		if (from_id != gAgentID && gAgent.isInGroup(session_id) && gSavedSettings.getBOOL("AllynHideAllGroupChats"))
+		{
+			return;
+		}
 		LLFloaterIMPanel* pIMFloater = gIMMgr->findFloaterBySession(session_id);
 		if (!pIMFloater)
 		{

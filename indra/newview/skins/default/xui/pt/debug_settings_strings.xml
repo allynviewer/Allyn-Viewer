@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Modo padrão após uma falha confirmada de teletransporte em toda a região: 0 = teletransporte único, 1 = teletransporte múltiplo (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Retângulo para o flutuador de status Teleport Retry</string>
 	<string name="AllynBoldGroupModerator">O bate-papo do moderador do grupo deve ser exibido em negrito</string>
+	<string name="AllynHideAllGroupChats">Quando marcado, as conversas privadas dos grupos não são recebidas. A opção de chat de cada grupo não é alterada.</string>
 	<string name="AllynHideAllGroupNotices">Quando marcado, as notificações de aviso de grupo ficam ocultas e novas não aparecem. A opção de avisos de cada grupo não é alterada.</string>
 	<string name="AllynLastNotifiedVersion">Última versão do site sobre a qual o visualizador já foi notificado (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Sensibilidade de aquisição assistida por mira macro (0-100 por cento da metade do campo de visão vertical)</string>

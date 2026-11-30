@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Mode par défaut après un échec confirmé de téléportation dans toute la région : 0 = téléportation unique, 1 = téléportation multiple (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Rectangle pour le flotteur d'état de nouvelle tentative de téléportation</string>
 	<string name="AllynBoldGroupModerator">La discussion du modérateur de groupe doit-elle être affichée en gras</string>
+	<string name="AllynHideAllGroupChats">Si coché, les conversations privées des groupes ne sont pas reçues. Le réglage de chat de chaque groupe reste inchangé.</string>
 	<string name="AllynHideAllGroupNotices">Si coché, les notifications d'avis de groupe sont masquées et les nouvelles ne s'affichent pas. Le réglage d'avis de chaque groupe reste inchangé.</string>
 	<string name="AllynLastNotifiedVersion">Dernière version du site dont le spectateur a déjà été informé (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Sensibilité d'acquisition d'assistance à la visée macro (0 à 100 % de la moitié du champ de vision vertical)</string>

@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">リージョンフル テレポートの失敗が確認された後のデフォルト モード: 0 = 単一テレポート、1 = 複数テレポート (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">テレポート再試行ステータス フローターの四角形</string>
 	<string name="AllynBoldGroupModerator">グループモデレータのチャットは太字で表示されるべきか</string>
+	<string name="AllynHideAllGroupChats">オンにすると、グループのプライベート会話は受信されません。各グループのチャット設定は変わりません。</string>
 	<string name="AllynHideAllGroupNotices">オンにすると、グループ通知は非表示になり、新しい通知は表示されません。各グループの通知設定は変わりません。</string>
 	<string name="AllynLastNotifiedVersion">閲覧者がすでに通知している最後のサイト バージョン (major.minor.patch.build)。</string>
 	<string name="AllynMacroAimAcquisition">マクロ照準アシスト取得感度 (垂直視野の半分の 0 ～ 100 パーセント)</string>

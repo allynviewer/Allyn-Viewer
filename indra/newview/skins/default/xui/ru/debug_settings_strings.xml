@@ -58,6 +58,7 @@
 	<string name="ALLTeleportRetryMode">Режим по умолчанию после подтвержденного сбоя телепорта во всем регионе: 0 = одиночный телепорт, 1 = множественный телепорт (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Прямоугольник для всплывающего сообщения о статусе повторной попытки телепортации.</string>
 	<string name="AllynBoldGroupModerator">Должен ли чат модератора группы отображаться жирным шрифтом?</string>
+	<string name="AllynHideAllGroupChats">Если включено, личные беседы групп не приходят. Настройка чата каждой группы не меняется.</string>
 	<string name="AllynHideAllGroupNotices">Если включено, уведомления групп скрываются и новые не показываются. Настройка уведомлений каждой группы не меняется.</string>
 	<string name="AllynLastNotifiedVersion">Последняя версия сайта, о которой зритель уже уведомил (major.minor.patch.build).</string>
 	<string name="AllynMacroAimAcquisition">Чувствительность обнаружения макроприцеливания (0–100 процентов половины вертикального поля зрения)</string>

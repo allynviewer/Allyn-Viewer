@@ -18,4 +18,5 @@
 	<button name="Titles..." label="Титулы..." />
 	<filter_editor name="group_search_lineedit" label="Поиск группы" tool_tip="Имя группы для поиска"/>
 	<check_box name="hide_group_notices" label="Скрыть уведомления" tool_tip="Скрывает уведомления всех групп. Новые уведомления не приходят, пока флажок включен."/>
+	<check_box name="hide_group_chat" label="Без чата" tool_tip="Отключает личные беседы всех групп. Снимите флажок, чтобы снова их получать."/>
 </panel>

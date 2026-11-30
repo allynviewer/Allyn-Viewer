@@ -84,6 +84,7 @@ protected:
 	void onGroupSortChanged();
 	void onGroupList();
 	void onHideAllGroupNotices();
+	void onHideAllGroupChats();
 	static void onBtnInvite(void* userdata);
 	void invite();
 	std::string mLastGroupSearch;

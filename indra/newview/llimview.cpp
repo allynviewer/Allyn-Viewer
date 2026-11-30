@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2001&license=viewergpl$
  * 
  * Copyright (c) 2001-2009, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * Second Life Viewer Source Code
  * The source code in this file ("Source Code") is provided by Linden Lab
@@ -316,6 +317,13 @@ void LLIMMgr::addMessage(
 	bool link_name)
 {
 	LLUUID other_participant_id = target_id;
+	if (other_participant_id.notNull()
+		&& other_participant_id != gAgentID
+		&& gAgent.isInGroup(session_id)
+		&& gSavedSettings.getBOOL("AllynHideAllGroupChats"))
+	{
+		return;
+	}
 	if (LLMuteList::getInstance()->isMuted(
 			other_participant_id,
 			LLMute::flagTextChat) && !LLMuteList::getInstance()->isLinden(from))
@@ -1161,6 +1169,14 @@ public:
 				return;
 			}
 			bool group = gAgent.isInGroup(session_id);
+			if (group && from_id != gAgentID && gSavedSettings.getBOOL("AllynHideAllGroupChats"))
+			{
+				if (!gIMMgr->findFloaterBySession(session_id))
+				{
+					leave_group_chat(from_id, session_id);
+				}
+				return;
+			}
 			if ( (RlvActions::hasBehaviour(RLV_BHVR_RECVIM)) || (RlvActions::hasBehaviour(RLV_BHVR_RECVIMFROM)) )
 			{
 				if (group)
