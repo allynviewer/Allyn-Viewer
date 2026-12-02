@@ -177,10 +177,15 @@ void LLToolGun::draw()
 			}
 		}
 	}
-	if (show_crosshairs)
+	if (show_crosshairs && mCrosshairp.notNull())
 	{
-		mCrosshairp->draw(
-			(windowWidth - mCrosshairp->getWidth() ) / 2,
-			(windowHeight - mCrosshairp->getHeight() ) / 2, targetColor);
+		const S32 cross_w = mCrosshairp->getWidth();
+		const S32 cross_h = mCrosshairp->getHeight();
+		if (cross_w > 1 && cross_h > 1)
+		{
+			mCrosshairp->draw(
+				(windowWidth - cross_w) / 2,
+				(windowHeight - cross_h) / 2, targetColor);
+		}
 	}
 }

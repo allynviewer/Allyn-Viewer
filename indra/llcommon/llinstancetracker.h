@@ -38,6 +38,7 @@
 #include <boost/bind.hpp>
 #include <boost/iterator/transform_iterator.hpp>
 #include <boost/iterator/indirect_iterator.hpp>
+#include <mutex>
 class LL_COMMON_API LLInstanceTrackerBase : public boost::noncopyable
 {
 protected:
@@ -45,12 +46,8 @@ protected:
 	template<typename STATICDATA, class TRACKED>
 	static STATICDATA& getStatic()
 	{
-		static void *& instances = getInstances(typeid(TRACKED));
-		if (! instances)
-		{
-			instances = new STATICDATA;
-		}
-		return *static_cast<STATICDATA*>(instances);
+		static STATICDATA* instances = new STATICDATA;
+		return *instances;
 	}
     struct StaticBase
     {
@@ -68,6 +65,7 @@ class LLInstanceTracker : public LLInstanceTrackerBase
 	struct StaticData: public StaticBase
 	{
 		InstanceMap sMap;
+		std::recursive_mutex sMutex;
 	};
 	static StaticData& getStatic() { return LLInstanceTrackerBase::getStatic<StaticData, MyT>(); }
 	static InstanceMap& getMap_() { return getStatic().sMap; }
@@ -133,9 +131,10 @@ public:
 	};
 	static T* getInstance(const KEY& k)
 	{
-		const InstanceMap& map(getMap_());
-		typename InstanceMap::const_iterator found = map.find(k);
-		return (found == map.end()) ? NULL : found->second;
+		StaticData& data = getStatic();
+		std::lock_guard<std::recursive_mutex> lock(data.sMutex);
+		typename InstanceMap::const_iterator found = data.sMap.find(k);
+		return (found == data.sMap.end()) ? NULL : found->second;
 	}
 	static instance_iter beginInstances()
 	{
@@ -145,7 +144,12 @@ public:
 	{
 		return instance_iter(getMap_().end());
 	}
-	static S32 instanceCount() { return getMap_().size(); }
+	static S32 instanceCount()
+	{
+		StaticData& data = getStatic();
+		std::lock_guard<std::recursive_mutex> lock(data.sMutex);
+		return (S32)data.sMap.size();
+	}
 	static key_iter beginKeys()
 	{
 		return key_iter(getMap_().begin());
@@ -170,12 +174,20 @@ protected:
 private:
 	void add_(KEY key)
 	{
+		StaticData& data = getStatic();
+		std::lock_guard<std::recursive_mutex> lock(data.sMutex);
 		mInstanceKey = key;
-		getMap_()[key] = static_cast<T*>(this);
+		typename InstanceMap::iterator found = data.sMap.find(key);
+		if (found == data.sMap.end())
+			data.sMap[key] = static_cast<T*>(this);
 	}
 	void remove_()
 	{
-		getMap_().erase(mInstanceKey);
+		StaticData& data = getStatic();
+		std::lock_guard<std::recursive_mutex> lock(data.sMutex);
+		typename InstanceMap::iterator found = data.sMap.find(mInstanceKey);
+		if (found != data.sMap.end() && found->second == static_cast<T*>(this))
+			data.sMap.erase(found);
 	}
 private:
 	KEY mInstanceKey;

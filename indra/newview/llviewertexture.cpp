@@ -1189,8 +1189,11 @@ BOOL LLViewerFetchedTexture::createTexture(LLImageGL::GLTextureName* usename)
 	BOOL res = TRUE;
 	if (mUrl.compare(0, 7, "file://") == 0)
 	{
-		mOrigWidth = mRawImage->getWidth();
-		mOrigHeight = mRawImage->getHeight();
+		if (!(mBoostLevel == BOOST_UI && mOrigWidth > 0 && mOrigHeight > 0))
+		{
+			mOrigWidth = mRawImage->getWidth();
+			mOrigHeight = mRawImage->getHeight();
+		}
 		if (mBoostLevel == BOOST_PREVIEW)
 		{
 			mRawImage->biasedScaleToPowerOfTwo(1024);
@@ -1274,6 +1277,13 @@ BOOL LLViewerFetchedTexture::createTexture(LLImageGL::GLTextureName* usename)
 	{
 		mNeedsAux = FALSE;
 		destroyRawImage();
+	}
+	if (res
+		&& mBoostLevel == BOOST_UI
+		&& mUrl.compare(0, 7, "file://") == 0
+		&& !needsToSaveRawImage())
+	{
+		doLoadedCallbacks();
 	}
 	return res;
 }

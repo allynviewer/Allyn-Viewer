@@ -1445,6 +1445,10 @@ LLUIImagePtr LLUIImageList::loadUIImage(LLViewerFetchedTexture* imagep, const st
 		datap->mImageScaleRegion = scale_rect;
 		datap->mImageClipRegion = clip_rect;
 		imagep->setLoadedCallback(onUIImageLoaded, 0, FALSE, FALSE, datap, NULL);
+		if (imagep->getDiscardLevel() >= 0)
+		{
+			onUIImageLoaded(TRUE, imagep, NULL, NULL, imagep->getDiscardLevel(), FALSE, datap);
+		}
 	}
 	return new_imagep;
 }
@@ -1459,50 +1463,65 @@ LLUIImagePtr LLUIImageList::preloadUIImage(const std::string& name, const std::s
 }
 void LLUIImageList::onUIImageLoaded( BOOL success, LLViewerFetchedTexture *src_vi, LLImageRaw* src, LLImageRaw* src_aux, S32 discard_level, BOOL final, void* user_data )
 {
-	if(!success || !user_data)
+	if (!user_data)
 	{
+		return;
+	}
+	if (!success)
+	{
+		if (final)
+		{
+			delete (LLUIImageLoadData*)user_data;
+		}
 		return;
 	}
 	LLUIImageLoadData* image_datap = (LLUIImageLoadData*)user_data;
 	std::string ui_image_name = image_datap->mImageName;
 	LLRect scale_rect = image_datap->mImageScaleRegion;
 	LLRect clip_rect = image_datap->mImageClipRegion;
-	if (final)
-	{
-		delete image_datap;
-	}
 	LLUIImageList* instance = getInstance();
 	uuid_ui_image_map_t::iterator found_it = instance->mUIImages.find(ui_image_name);
 	if (found_it != instance->mUIImages.end())
 	{
 		LLUIImagePtr imagep = found_it->second;
-		if (success && imagep.notNull() && src_vi && (src_vi->getUrl().compare(0, 7, "file://")==0))
+		if (imagep.notNull() && src_vi && (src_vi->getUrl().compare(0, 7, "file://")==0))
 		{
-			F32 full_width = (F32)src_vi->getFullWidth();
-			F32 full_height = (F32)src_vi->getFullHeight();
-			F32 clip_x = (F32)src_vi->getOriginalWidth() / full_width;
-			F32 clip_y = (F32)src_vi->getOriginalHeight() / full_height;
-			if (clip_rect != LLRect::null)
+			const F32 tex_w = (F32)llmax(src_vi->getFullWidth(), src_vi->getWidth(0));
+			const F32 tex_h = (F32)llmax(src_vi->getFullHeight(), src_vi->getHeight(0));
+			const F32 orig_w = (F32)src_vi->getOriginalWidth();
+			const F32 orig_h = (F32)src_vi->getOriginalHeight();
+			if (tex_w > 1.f && tex_h > 1.f && orig_w > 0.f && orig_h > 0.f)
 			{
-				imagep->setClipRegion(LLRectf(llclamp((F32)clip_rect.mLeft / full_width, 0.f, 1.f),
-											llclamp((F32)clip_rect.mTop / full_height, 0.f, 1.f),
-											llclamp((F32)clip_rect.mRight / full_width, 0.f, 1.f),
-											llclamp((F32)clip_rect.mBottom / full_height, 0.f, 1.f)));
+				const F32 clip_x = llclamp(orig_w / tex_w, 0.f, 1.f);
+				const F32 clip_y = llclamp(orig_h / tex_h, 0.f, 1.f);
+				if (clip_rect != LLRect::null)
+				{
+					imagep->setClipRegion(LLRectf(llclamp((F32)clip_rect.mLeft / tex_w, 0.f, 1.f),
+												llclamp((F32)clip_rect.mTop / tex_h, 0.f, 1.f),
+												llclamp((F32)clip_rect.mRight / tex_w, 0.f, 1.f),
+												llclamp((F32)clip_rect.mBottom / tex_h, 0.f, 1.f)));
+				}
+				else
+				{
+					imagep->setClipRegion(LLRectf(0.f, clip_y, clip_x, 0.f));
+				}
+				if (scale_rect != LLRect::null)
+				{
+					const F32 image_w = (F32)llmax(imagep->getWidth(), 1);
+					const F32 image_h = (F32)llmax(imagep->getHeight(), 1);
+					imagep->setScaleRegion(
+						LLRectf(llclamp((F32)scale_rect.mLeft / image_w, 0.f, 1.f),
+							llclamp((F32)scale_rect.mTop / image_h, 0.f, 1.f),
+							llclamp((F32)scale_rect.mRight / image_w, 0.f, 1.f),
+							llclamp((F32)scale_rect.mBottom / image_h, 0.f, 1.f)));
+				}
+				imagep->onImageLoaded();
 			}
-			else
-			{
-				imagep->setClipRegion(LLRectf(0.f, clip_y, clip_x, 0.f));
-			}
-			if (scale_rect != LLRect::null)
-			{
-				imagep->setScaleRegion(
-					LLRectf(llclamp((F32)scale_rect.mLeft / (F32)imagep->getWidth(), 0.f, 1.f),
-						llclamp((F32)scale_rect.mTop / (F32)imagep->getHeight(), 0.f, 1.f),
-						llclamp((F32)scale_rect.mRight / (F32)imagep->getWidth(), 0.f, 1.f),
-						llclamp((F32)scale_rect.mBottom / (F32)imagep->getHeight(), 0.f, 1.f)));
-			}
-			imagep->onImageLoaded();
 		}
+	}
+	if (final)
+	{
+		delete image_datap;
 	}
 }
 namespace LLInitParam

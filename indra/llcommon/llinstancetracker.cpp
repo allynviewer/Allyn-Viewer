@@ -24,10 +24,13 @@
  */
 #include "linden_common.h"
 #include "llinstancetracker.h"
+#include <mutex>
 void * & LLInstanceTrackerBase::getInstances(std::type_info const & info)
 {
 	typedef std::map<std::string, void *> InstancesMap;
 	static InstancesMap instances;
+	static std::mutex mutex;
+	std::lock_guard<std::mutex> lock(mutex);
 	return instances.insert(InstancesMap::value_type(info.name(),
 													 InstancesMap::mapped_type()))
 		.first->second;

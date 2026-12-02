@@ -75,6 +75,123 @@
   <texture name="Floating_Btn_Pressed" file_name="floating_ui/btn_pressed.png" preload="true" scale.left="12" scale.top="20" scale.right="20" scale.bottom="12" />
   <texture name="Floating_Btn_Active" file_name="floating_ui/btn_active.png" preload="true" scale.left="12" scale.top="20" scale.right="20" scale.bottom="12" />
   <texture name="Floating_Btn_Active_Hover" file_name="floating_ui/btn_active_hover.png" preload="true" scale.left="12" scale.top="20" scale.right="20" scale.bottom="12" />
+  <texture name="floating_ui/active_speakers.png" file_name="floating_ui/active_speakers.png" preload="true" />
+  <texture name="floating_ui/ao.png" file_name="floating_ui/ao.png" preload="true" />
+  <texture name="floating_ui/bell.png" file_name="floating_ui/bell.png" preload="true" />
+  <texture name="floating_ui/chat.png" file_name="floating_ui/chat.png" preload="true" />
+  <texture name="floating_ui/chevron_down.png" file_name="floating_ui/chevron_down.png" preload="true" />
+  <texture name="floating_ui/chevron_up.png" file_name="floating_ui/chevron_up.png" preload="true" />
+  <texture name="floating_ui/environment.png" file_name="floating_ui/environment.png" preload="true" />
+  <texture name="floating_ui/history.png" file_name="floating_ui/history.png" preload="true" />
+  <texture name="floating_ui/more.png" file_name="floating_ui/more.png" preload="true" />
+  <texture name="floating_ui/mouselook.png" file_name="floating_ui/mouselook.png" preload="true" />
+  <texture name="floating_ui/nav_back.png" file_name="floating_ui/nav_back.png" preload="true" />
+  <texture name="floating_ui/nav_forward.png" file_name="floating_ui/nav_forward.png" preload="true" />
+  <texture name="floating_ui/nav_home.png" file_name="floating_ui/nav_home.png" preload="true" />
+  <texture name="floating_ui/nav_land.png" file_name="floating_ui/nav_land.png" preload="true" />
+  <texture name="floating_ui/nav_landmark.png" file_name="floating_ui/nav_landmark.png" preload="true" />
+  <texture name="floating_ui/nav_lighting.png" file_name="floating_ui/nav_lighting.png" preload="true" />
+  <texture name="floating_ui/nav_search.png" file_name="floating_ui/nav_search.png" preload="true" />
+  <texture name="floating_ui/plus.png" file_name="floating_ui/plus.png" preload="true" />
+  <texture name="floating_ui/voice_lock.png" file_name="floating_ui/voice_lock.png" preload="true" />
+  <texture name="floating_ui/voice_mic.png" file_name="floating_ui/voice_mic.png" preload="true" />
+  <texture name="floating_ui/voice_mic_lvl1.png" file_name="floating_ui/voice_mic_lvl1.png" preload="true" />
+  <texture name="floating_ui/voice_mic_lvl2.png" file_name="floating_ui/voice_mic_lvl2.png" preload="true" />
+  <texture name="floating_ui/voice_mic_lvl3.png" file_name="floating_ui/voice_mic_lvl3.png" preload="true" />
+  <texture name="floating_ui/voice_unlock.png" file_name="floating_ui/voice_unlock.png" preload="true" />
+  <texture name="floating_ui/volume.png" file_name="floating_ui/volume.png" preload="true" />
+  <texture name="floating_ui/volume_muted.png" file_name="floating_ui/volume_muted.png" preload="true" />
+  <texture name="icn_toolbar_about_land.tga" preload="true" />
+  <texture name="icn_toolbar_about_region.tga" preload="true" />
+  <texture name="icn_toolbar_about_viewer.tga" preload="true" />
+  <texture name="icn_toolbar_anims_explorer.tga" preload="true" />
+  <texture name="icn_toolbar_ao.tga" preload="true" />
+  <texture name="icn_toolbar_appearance.tga" preload="true" />
+  <texture name="icn_toolbar_areasearch.tga" preload="true" />
+  <texture name="icn_toolbar_asset_blacklist.tga" preload="true" />
+  <texture name="icn_toolbar_auto_replace.tga" preload="true" />
+  <texture name="icn_toolbar_avatar.tga" preload="true" />
+  <texture name="icn_toolbar_beacons.tga" preload="true" />
+  <texture name="icn_toolbar_build.tga" preload="true" />
+  <texture name="icn_toolbar_bumps.tga" preload="true" />
+  <texture name="icn_toolbar_buy_currency.tga" preload="true" />
+  <texture name="icn_toolbar_buy_land.tga" preload="true" />
+  <texture name="icn_toolbar_camera_controls.tga" preload="true" />
+  <texture name="icn_toolbar_change_buttons.tga" preload="true" />
+  <texture name="icn_toolbar_day_cycle_editor.tga" preload="true" />
+  <texture name="icn_toolbar_debug_avatar.tga" preload="true" />
+  <texture name="icn_toolbar_debug_console.tga" preload="true" />
+  <texture name="icn_toolbar_debug_settings.tga" preload="true" />
+  <texture name="icn_toolbar_destinations.tga" preload="true" />
+  <texture name="icn_toolbar_display_name.tga" preload="true" />
+  <texture name="icn_toolbar_edit_ui.tga" preload="true" />
+  <texture name="icn_toolbar_env_editor.tga" preload="true" />
+  <texture name="icn_toolbar_experiences.tga" preload="true" />
+  <texture name="icn_toolbar_fast_timers.tga" preload="true" />
+  <texture name="icn_toolbar_favorites.tga" preload="true" />
+  <texture name="icn_toolbar_fly.tga" preload="true" />
+  <texture name="icn_toolbar_font_test.tga" preload="true" />
+  <texture name="icn_toolbar_frame_console.tga" preload="true" />
+  <texture name="icn_toolbar_friends.tga" preload="true" />
+  <texture name="icn_toolbar_gestures.tga" preload="true" />
+  <texture name="icn_toolbar_god_tools.tga" preload="true" />
+  <texture name="icn_toolbar_grid_options.tga" preload="true" />
+  <texture name="icn_toolbar_group_titles.tga" preload="true" />
+  <texture name="icn_toolbar_groups.tga" preload="true" />
+  <texture name="icn_toolbar_http_console.tga" preload="true" />
+  <texture name="icn_toolbar_im.tga" preload="true" />
+  <texture name="icn_toolbar_inspect.tga" preload="true" />
+  <texture name="icn_toolbar_inventory.tga" preload="true" />
+  <texture name="icn_toolbar_joystick.tga" preload="true" />
+  <texture name="icn_toolbar_local_assets.tga" preload="true" />
+  <texture name="icn_toolbar_local_chat.tga" preload="true" />
+  <texture name="icn_toolbar_make_outfit.tga" preload="true" />
+  <texture name="icn_toolbar_map.tga" preload="true" />
+  <texture name="icn_toolbar_marketplace.tga" preload="true" />
+  <texture name="icn_toolbar_marketplace_listings.tga" preload="true" />
+  <texture name="icn_toolbar_media_filter.tga" preload="true" />
+  <texture name="icn_toolbar_media_ticker.tga" preload="true" />
+  <texture name="icn_toolbar_memleak.tga" preload="true" />
+  <texture name="icn_toolbar_message_log.tga" preload="true" />
+  <texture name="icn_toolbar_minimap.tga" preload="true" />
+  <texture name="icn_toolbar_mouselook.tga" preload="true" />
+  <texture name="icn_toolbar_movement_controls.tga" preload="true" />
+  <texture name="icn_toolbar_mute_list.tga" preload="true" />
+  <texture name="icn_toolbar_my_land.tga" preload="true" />
+  <texture name="icn_toolbar_notifications_console.tga" preload="true" />
+  <texture name="icn_toolbar_outfits.tga" preload="true" />
+  <texture name="icn_toolbar_pathfinding_characters.tga" preload="true" />
+  <texture name="icn_toolbar_pathing_linksets.tga" preload="true" />
+  <texture name="icn_toolbar_post_process.tga" preload="true" />
+  <texture name="icn_toolbar_preferences.tga" preload="true" />
+  <texture name="icn_toolbar_quit.tga" preload="true" />
+  <texture name="icn_toolbar_radar.tga" preload="true" />
+  <texture name="icn_toolbar_received_items.tga" preload="true" />
+  <texture name="icn_toolbar_region_console.tga" preload="true" />
+  <texture name="icn_toolbar_region_tracker.png" preload="true" />
+  <texture name="icn_toolbar_report_abuse.tga" preload="true" />
+  <texture name="icn_toolbar_rlv_locks.tga" preload="true" />
+  <texture name="icn_toolbar_rlv_restrictions.tga" preload="true" />
+  <texture name="icn_toolbar_rlv_strings.tga" preload="true" />
+  <texture name="icn_toolbar_run.tga" preload="true" />
+  <texture name="icn_toolbar_script_errors.tga" preload="true" />
+  <texture name="icn_toolbar_script_info.tga" preload="true" />
+  <texture name="icn_toolbar_search.tga" preload="true" />
+  <texture name="icn_toolbar_sit.tga" preload="true" />
+  <texture name="icn_toolbar_snapshot.tga" preload="true" />
+  <texture name="icn_toolbar_sound_explorer.tga" preload="true" />
+  <texture name="icn_toolbar_stats.tga" preload="true" />
+  <texture name="icn_toolbar_teleport_history.tga" preload="true" />
+  <texture name="icn_toolbar_test.tga" preload="true" />
+  <texture name="icn_toolbar_texture_category_console.tga" preload="true" />
+  <texture name="icn_toolbar_texture_console.tga" preload="true" />
+  <texture name="icn_toolbar_texture_size_console.tga" preload="true" />
+  <texture name="icn_toolbar_tutorial.tga" preload="true" />
+  <texture name="icn_toolbar_upload_perms.tga" preload="true" />
+  <texture name="icn_toolbar_voice_effects.tga" preload="true" />
+  <texture name="icn_toolbar_water_editor.tga" preload="true" />
+  <texture name="icn_toolbar_web.tga" preload="true" />
+  <texture name="icn_toolbar_windlight.tga" preload="true" />
   <texture name="SliderTrack_Horiz" file_name="icn_slide-groove_dark.tga" scale.left="2" scale.top="5" scale.right="29" scale.bottom="4" />
   <texture name="SliderTrack_Horiz_Highlight" file_name="icn_slide-highlight.tga" scale.left="2" scale.top="5" scale.right="29" scale.bottom="4"/>
   <texture name="SliderThumb_Off" file_name="icn_slide-thumb_dark.tga"/>
@@ -104,7 +221,7 @@
   <texture name="button_anim_pause_selected.tga"/>
   <texture name="button_anim_play.tga"/>
   <texture name="button_anim_play_selected.tga"/>
-  <texture name="crosshairs.tga"/>
+  <texture name="crosshairs.tga" preload="true"/>
   <texture name="direction_arrow.tga"/>
 
   <texture name="icon_avatar_offline.tga"/>
@@ -209,7 +326,7 @@
   <texture name="UIImgCheckboxInactiveUUID" file_name="checkbox_disabled_false.tga"/>
   <texture name="UIImgCreateSelectedUUID"	file_name="tool_create_selected.tga"/>
   <texture name="UIImgCreateUUID"	file_name="ui_create.tga"/>
-  <texture name="UIImgCrosshairsUUID" file_name="crosshairs.tga"/>
+  <texture name="UIImgCrosshairsUUID" file_name="crosshairs.tga" preload="true"/>
   <texture name="UIImgFaceSelectedUUID"	file_name="tool_face_selected.tga"/>
   <texture name="UIImgFaceUUID"	file_name="tool_face.tga"/>
   <texture name="UIImgGrabSelectedUUID"	file_name="tool_grab_selected.tga"/>

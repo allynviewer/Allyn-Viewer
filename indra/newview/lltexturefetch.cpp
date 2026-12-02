@@ -1019,7 +1019,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
 			mLoaded = FALSE;
 			if (mUrl.compare(0, 7, "file://") == 0)
 			{
-				setPriority(LLWorkerThread::PRIORITY_LOW | mWorkPriority);
+				setPriority(mInterface ? runnablePriority() : (LLWorkerThread::PRIORITY_LOW | mWorkPriority));
 				++mCacheReadCount;
 				std::string filename = mUrl.substr(7, std::string::npos);
 				CacheReadResponder* responder = new CacheReadResponder(mFetcher, mID, mFormattedImage);
@@ -1675,6 +1675,10 @@ bool LLTextureFetchWorker::doWork(S32 param)
 		if (mUrgent)
 		{
 			band = LLWorkerThread::PRIORITY_URGENT;
+		}
+		if (mInterface && mUrl.compare(0, 7, "file://") == 0)
+		{
+			band = LLWorkerThread::PRIORITY_IMMEDIATE;
 		}
 		U32 pixels = (U32)mScreenPixels;
 		if (pixels > (U32)LLWorkerThread::PRIORITY_LOWBITS)
