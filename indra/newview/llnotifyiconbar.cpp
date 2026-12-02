@@ -44,6 +44,29 @@ const S32 NOTIFY_PAD_LEFT = 8;
 const S32 NOTIFY_PAD_RIGHT = 12;
 const S32 NOTIFY_ICON = 16;
 const S32 NOTIFY_ICON_GAP = 6;
+const S32 NOTIFY_BELL = 24;
+const S32 NOTIFY_COMPACT_SHRINK = 3;
+bool notifyWindowCompact()
+{
+	return gNavigationBar && gNavigationBar->isCompact();
+}
+S32 notifyBarHeight()
+{
+	S32 height = LLFloatingBarStyle::ROUND_BUTTON_SIZE;
+	if (notifyWindowCompact())
+	{
+		height -= NOTIFY_COMPACT_SHRINK;
+	}
+	return llmax(1, height);
+}
+void drawBell(S32 x, S32 y, S32 width, S32 height)
+{
+	LLUIImagePtr bell = LLUI::getUIImage("floating_ui/bell.png");
+	if (bell.notNull())
+	{
+		bell->draw(x, y, width, height, LLColor4::white);
+	}
+}
 std::string notifyCountText(S32 count)
 {
 	return llformat("%d", llmax(0, count));
@@ -60,7 +83,7 @@ S32 notifyBarWidth(S32 count)
 	text_w = llmax(text_w, 8);
 	return llmax(size, NOTIFY_PAD_LEFT + NOTIFY_ICON + NOTIFY_ICON_GAP + text_w + NOTIFY_PAD_RIGHT);
 }
-void setNotifyButtonChrome(LLButton* button, bool active)
+void setNotifyButtonChrome(LLButton* button, bool active, bool compact)
 {
 	if (!button)
 	{
@@ -86,10 +109,17 @@ void setNotifyButtonChrome(LLButton* button, bool active)
 	else
 	{
 		LLFloatingBarStyle::styleRoundButton(button);
-		button->setImageOverlay("floating_ui/bell.png", LLFontGL::HCENTER, LLColor4::white);
+		if (compact)
+		{
+			button->setImageOverlay(LLStringUtil::null);
+		}
+		else
+		{
+			button->setImageOverlay("floating_ui/bell.png", LLFontGL::HCENTER, LLColor4::white);
+		}
 	}
 }
-void drawNotifyCount(const LLRect& rect, S32 count)
+void drawNotifyCount(const LLRect& rect, S32 count, bool compact)
 {
 	if (count <= 0)
 	{
@@ -101,11 +131,8 @@ void drawNotifyCount(const LLRect& rect, S32 count)
 		return;
 	}
 	const S32 height = rect.getHeight();
-	LLUIImagePtr bell = LLUI::getUIImage("floating_ui/bell.png");
-	if (bell.notNull())
-	{
-		bell->draw(NOTIFY_PAD_LEFT, (height - NOTIFY_ICON) / 2, NOTIFY_ICON, NOTIFY_ICON, LLColor4::white);
-	}
+	const S32 icon_h = compact ? NOTIFY_ICON - NOTIFY_COMPACT_SHRINK : NOTIFY_ICON;
+	drawBell(NOTIFY_PAD_LEFT, (height - icon_h) / 2, NOTIFY_ICON, icon_h);
 	font->renderUTF8(notifyCountText(count), 0,
 		(F32)(NOTIFY_PAD_LEFT + NOTIFY_ICON + NOTIFY_ICON_GAP),
 		(F32)(height / 2),
@@ -122,6 +149,7 @@ LLNotifyIconBar::LLNotifyIconBar(const std::string& name, const LLRect& rect)
 :	LLPanel(name, LLRect(), FALSE),
 	mWellBtn(NULL),
 	mMouselookHidden(false),
+	mCompact(false),
 	mLastNotifyCount(-1)
 {
 	setMouseOpaque(FALSE);
@@ -174,7 +202,13 @@ void LLNotifyIconBar::draw()
 	LLPanel::draw();
 	if (active)
 	{
-		drawNotifyCount(getLocalRect(), mLastNotifyCount);
+		drawNotifyCount(getLocalRect(), mLastNotifyCount, mCompact);
+	}
+	else if (mCompact)
+	{
+		const LLRect& rect = getLocalRect();
+		const S32 icon_h = NOTIFY_BELL - NOTIFY_COMPACT_SHRINK;
+		drawBell((rect.getWidth() - NOTIFY_BELL) / 2, (rect.getHeight() - icon_h) / 2, NOTIFY_BELL, icon_h);
 	}
 }
 void LLNotifyIconBar::setVisibleForMouselook(bool visible)
@@ -204,7 +238,7 @@ void LLNotifyIconBar::updatePosition()
 	}
 	sInPosition = true;
 	const S32 margin = LLFloatingBarStyle::margin();
-	const S32 height = LLFloatingBarStyle::ROUND_BUTTON_SIZE;
+	const S32 height = notifyBarHeight();
 	const S32 width = notifyBarWidth(llmax(0, mLastNotifyCount));
 	const S32 top = parent->getRect().getHeight() - margin;
 	const S32 right = parent->getRect().getWidth() - margin;
@@ -230,13 +264,16 @@ void LLNotifyIconBar::refreshBadges()
 	{
 		return;
 	}
+	const bool compact = notifyWindowCompact();
 	const bool count_changed = notify_count != mLastNotifyCount;
-	if (count_changed)
+	const bool compact_changed = compact != mCompact;
+	if (count_changed || compact_changed)
 	{
 		mLastNotifyCount = notify_count;
-		setNotifyButtonChrome(mWellBtn, notify_count > 0);
+		mCompact = compact;
+		setNotifyButtonChrome(mWellBtn, notify_count > 0, compact);
 	}
-	if (count_changed || getRect().getWidth() != notifyBarWidth(notify_count))
+	if (count_changed || compact_changed || getRect().getWidth() != notifyBarWidth(notify_count) || getRect().getHeight() != notifyBarHeight())
 	{
 		updatePosition();
 	}

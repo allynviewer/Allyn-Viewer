@@ -40,6 +40,7 @@ private:
 	void onWellClicked();
 	LLButton* mWellBtn;
 	bool mMouselookHidden;
+	bool mCompact;
 	S32 mLastNotifyCount;
 	LLFloatingBarStyle mStyle;
 	boost::signals2::connection mMarginSlot;
