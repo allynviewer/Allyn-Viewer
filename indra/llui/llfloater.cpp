@@ -1903,7 +1903,11 @@ void LLFloaterView::reshapeFloater(S32 width, S32 height, BOOL called_from_paren
 			continue;
 		}
 		U32 follow_flags = 0x0;
-		if (floaterp->isMinimized())
+		if (floaterp->keepScreenPosition())
+		{
+			follow_flags = FOLLOWS_LEFT | FOLLOWS_BOTTOM;
+		}
+		else if (floaterp->isMinimized())
 		{
 			follow_flags |= (FOLLOWS_LEFT | FOLLOWS_TOP);
 		}

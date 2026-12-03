@@ -46,6 +46,7 @@ public:
 	void	onOpen();
 	void	onClose(bool app_quitting);
 	BOOL	canClose();
+	bool	keepScreenPosition() const override { return true; }
     void    open();
 private:
 	friend class OverlayToggle;

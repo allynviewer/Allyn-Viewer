@@ -125,6 +125,7 @@ public:
 	void			center();
 	void			applyRectControl();
 	void			storeRectControl();
+	virtual bool	keepScreenPosition() const { return false; }
 	bool			commitGeometryPersistence();
 	bool			hasUserGeometry() const { return mHasUserGeometry; }
 	LLMultiFloater* getHost() { return (LLMultiFloater*)mHostHandle.get(); }

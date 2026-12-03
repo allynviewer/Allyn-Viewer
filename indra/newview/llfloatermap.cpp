@@ -61,6 +61,7 @@ BOOL LLFloaterMap::postBuild()
 	sendChildToBack(getDragHandle());
 	sendChildToFront(getChild<LLButton>("llfloater_close_btn"));
 	setIsChrome(TRUE);
+	setFollows(FOLLOWS_LEFT | FOLLOWS_BOTTOM);
 	return TRUE;
 }
 LLFloaterMap::~LLFloaterMap()
@@ -68,11 +69,20 @@ LLFloaterMap::~LLFloaterMap()
 }
 void LLFloaterMap::onOpen()
 {
-	gFloaterView->adjustToFitScreen(this, TRUE);
+	applyRectControl();
+	if (gFloaterView)
+	{
+		const LLRect area = gFloaterView->getLocalSnapRect();
+		if (area.getWidth() > 0 && area.getHeight() > 0 && !area.overlaps(getRect()))
+		{
+			translateIntoRect(area, TRUE);
+		}
+	}
 	gSavedSettings.setBOOL("ShowMiniMap", TRUE);
 }
 void LLFloaterMap::onClose(bool app_quitting)
 {
+	storeRectControl();
 	LLFloater::setVisible(FALSE);
 	if (!app_quitting)
 	{

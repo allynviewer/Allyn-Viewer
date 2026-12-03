@@ -1511,7 +1511,13 @@ void LLViewerWindow::adjustRectanglesForFirstUse(const LLRect& window)
 	adjust_rect_top_left("FloaterLandRect6", window);
 	adjust_rect_top_left("FloaterFindRect2", window);
 	adjust_rect_top_left("FloaterGestureRect3", window);
-	adjust_rect_top_right("FloaterMiniMapRect", window);
+	{
+		const LLRect mini = gSavedSettings.getRect("FloaterMiniMapRect");
+		if (mini.mLeft == 0 && mini.mTop == 225 && mini.mRight == 200 && mini.mBottom == 0)
+		{
+			adjust_rect_top_right("FloaterMiniMapRect", window);
+		}
+	}
 	adjust_rect_top_left("FloaterBuildOptionsRect", window);
 	adjust_rect_bottom_left("FloaterActiveSpeakersRect", window);
 	adjust_rect_bottom_left("FloaterBumpRect", window);
