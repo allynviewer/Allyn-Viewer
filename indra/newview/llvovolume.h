@@ -335,6 +335,7 @@ protected:
 public:
 	bool notifyAboutCreatingTexture(LLViewerTexture *texture);
 	bool notifyAboutMissingAsset(LLViewerTexture *texture);
+	void notifySkinInfoUnavailable();
 private:
 	struct material_info
 	{

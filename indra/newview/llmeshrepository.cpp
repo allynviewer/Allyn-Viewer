@@ -71,6 +71,25 @@
 #include "netdb.h"
 #endif
 #include <queue>
+namespace
+{
+std::string skinTraceState(bool in_map, bool in_loading, bool in_unavailable)
+{
+	if (in_map)
+	{
+		return "loaded";
+	}
+	if (in_loading)
+	{
+		return "pending";
+	}
+	if (in_unavailable)
+	{
+		return "failed";
+	}
+	return "none";
+}
+}
 class AIHTTPTimeoutPolicy;
 extern AIHTTPTimeoutPolicy meshHeaderResponder_timeout;
 extern AIHTTPTimeoutPolicy meshLODResponder_timeout;
@@ -1275,6 +1294,19 @@ bool LLMeshRepoThread::skinInfoReceived(const LLUUID& mesh_id, U8* data, S32 dat
 			LLMeshRepository::sSkinParseErrors++;
 			LL_WARNS() << "Mesh skin info parse error.  Not a valid mesh asset! id=" << mesh_id
 				<< " size=" << data_size << LL_ENDL;
+			mSkinInfoQMutex->lock();
+			S32 before = (S32)mSkinUnavailableQ.size();
+			LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+				<< " event=skin_parse_failed size=" << data_size
+				<< " queue_before=" << before
+				<< LL_ENDL;
+			mSkinUnavailableQ.push(mesh_id);
+			S32 queued = (S32)mSkinUnavailableQ.size();
+			mSkinInfoQMutex->unlock();
+			LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+				<< " event=skin_unavailable_queued size=" << data_size
+				<< " queue_after=" << queued
+				<< LL_ENDL;
 			return false;
 		}
 	}
@@ -1851,6 +1883,14 @@ void LLMeshRepoThread::notifyLoadedMeshes()
 		mSkinInfoQMutex->unlock();
 		gMeshRepo.notifySkinInfoReceived(req);
 	}
+	while (!mSkinUnavailableQ.empty())
+	{
+		mSkinInfoQMutex->lock();
+		LLUUID mesh_id = mSkinUnavailableQ.front();
+		mSkinUnavailableQ.pop();
+		mSkinInfoQMutex->unlock();
+		gMeshRepo.notifySkinInfoUnavailable(mesh_id);
+	}
 	while (!mDecompositionQ.empty())
 	{
 		mDecompositionQMutex->lock();
@@ -2322,6 +2362,17 @@ void LLMeshRepository::dropUnreferencedCache(const LLUUID& mesh_id)
 	if (!skin_busy)
 	{
 		mSkinMap.erase(mesh_id);
+		LLMutexLock lock(mMeshMutex);
+		if (mUnavailableSkins.erase(mesh_id))
+		{
+			LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+				<< " event=dropUnreferencedCache_release_failed_state"
+				<< " reason=skin_not_busy"
+				<< " state_before=failed"
+				<< " state_after=none"
+				<< LL_ENDL;
+			mSkinTraceUnavailableReported.erase(mesh_id);
+		}
 	}
 	if (!decomp_busy)
 	{
@@ -2638,6 +2689,18 @@ void LLMeshRepository::notifyLoadedMeshes()
 void LLMeshRepository::notifySkinInfoReceived(LLMeshSkinInfo& info)
 {
 	mSkinMap.insert_or_assign(info.mMeshID, info);
+	{
+		LLMutexLock lock(mMeshMutex);
+		U32 attempt = ++mSkinTraceRequests[info.mMeshID];
+		LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << info.mMeshID
+			<< " event=notifySkinInfoReceived"
+			<< " state_before=" << (mUnavailableSkins.count(info.mMeshID) ? "failed" : "pending")
+			<< " state_after=loaded"
+			<< " attempt=" << attempt
+			<< LL_ENDL;
+		mUnavailableSkins.erase(info.mMeshID);
+		mSkinTraceUnavailableReported.erase(info.mMeshID);
+	}
 	bool any_live = false;
 	skin_load_map::iterator iter = mLoadingSkins.find(info.mMeshID);
 	if (iter != mLoadingSkins.end())
@@ -2661,6 +2724,66 @@ void LLMeshRepository::notifySkinInfoReceived(LLMeshSkinInfo& info)
 			mSkinMap.erase(info.mMeshID);
 		}
 		mUnreferencedMeshes.erase(info.mMeshID);
+	}
+}
+void LLMeshRepository::notifySkinInfoUnavailable(const LLUUID& mesh_id)
+{
+	LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+		<< " event=notifySkinInfoUnavailable_enter"
+		<< LL_ENDL;
+	{
+		LLMutexLock lock(mMeshMutex);
+		mSkinTraceFailedSeen.insert(mesh_id);
+		mSkinTraceUnavailableReported.erase(mesh_id);
+		mUnavailableSkins.insert(mesh_id);
+	}
+	skin_load_map::iterator iter = mLoadingSkins.find(mesh_id);
+	if (iter != mLoadingSkins.end())
+	{
+		S32 waiting = (S32)iter->second.size();
+		S32 found = 0;
+		S32 notified = 0;
+		S32 missing = 0;
+		for (auto obj_id = iter->second.begin(); obj_id != iter->second.end(); ++obj_id)
+		{
+			LLVOVolume* vobj = (LLVOVolume*) gObjectList.findObject(*obj_id);
+			if (vobj)
+			{
+				++found;
+				vobj->notifySkinInfoUnavailable();
+				++notified;
+			}
+			else
+			{
+				++missing;
+			}
+		}
+		LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+			<< " event=notifySkinInfoUnavailable_processed"
+			<< " found_in_loading=1"
+			<< " waiting_objects=" << waiting
+			<< " found_objects=" << found
+			<< " notified_objects=" << notified
+			<< " missing_objects=" << missing
+			<< " state_after=failed"
+			<< LL_ENDL;
+		mLoadingSkins.erase(iter);
+		LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+			<< " event=notifySkinInfoUnavailable_removed_loading"
+			<< " state_after=failed"
+			<< LL_ENDL;
+	}
+	else
+	{
+		LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+			<< " event=notifySkinInfoUnavailable_processed"
+			<< " found_in_loading=0"
+			<< " waiting_objects=0"
+			<< " found_objects=0"
+			<< " notified_objects=0"
+			<< " missing_objects=0"
+			<< " state_after=failed"
+			<< LL_ENDL;
 	}
 }
 void LLMeshRepository::notifyDecompositionReceived(LLModel::Decomposition* decomp)
@@ -2753,6 +2876,7 @@ const LLMeshSkinInfo* LLMeshRepository::getSkinInfo(const LLUUID& mesh_id, const
 {
 	if (mesh_id.notNull())
 	{
+		bool own_skin = false;
 		if (requesting_obj)
 		{
 			LLVOAvatar* avatar = const_cast<LLVOVolume*>(requesting_obj)->getAvatarAncestor();
@@ -2760,24 +2884,59 @@ const LLMeshSkinInfo* LLMeshRepository::getSkinInfo(const LLUUID& mesh_id, const
 			{
 				return NULL;
 			}
+			own_skin = requesting_obj->isHUDAttachment() || (avatar && avatar->isSelf());
 		}
 		mUnreferencedMeshes.erase(mesh_id);
 		const auto iter = mSkinMap.find(mesh_id);
 		if (iter != mSkinMap.cend())
 		{
+			LLMutexLock lock(mMeshMutex);
+			if (mSkinTraceFailedSeen.count(mesh_id))
+			{
+				U32 attempt = ++mSkinTraceRequests[mesh_id];
+				LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+					<< " event=getSkinInfo_loaded_after_retry"
+					<< " state_before=loaded state_after=loaded"
+					<< " attempt=" << attempt
+					<< " own=" << own_skin
+					<< LL_ENDL;
+				mSkinTraceUnavailableReported.erase(mesh_id);
+			}
 			return &(iter->second);
 		}
 		{
-			bool own_skin = false;
-			if (requesting_obj)
-			{
-				LLVOAvatar* avatar = const_cast<LLVOVolume*>(requesting_obj)->getAvatarAncestor();
-				own_skin = requesting_obj->isHUDAttachment() || (avatar && avatar->isSelf());
-			}
 			LLMutexLock lock(mMeshMutex);
+			bool in_loading = mLoadingSkins.count(mesh_id) != 0;
+			bool in_unavailable = mUnavailableSkins.count(mesh_id) != 0;
+			const std::string state = skinTraceState(false, in_loading, in_unavailable);
+			if (in_unavailable)
+			{
+				if (mSkinTraceUnavailableReported.insert(mesh_id).second)
+				{
+					U32 attempt = ++mSkinTraceRequests[mesh_id];
+					LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+						<< " event=getSkinInfo_request_blocked"
+						<< " state_before=" << state
+						<< " state_after=" << state
+						<< " attempt=" << attempt
+						<< " retry=" << (mSkinTraceFailedSeen.count(mesh_id) ? 1 : 0)
+						<< " own=" << own_skin
+						<< LL_ENDL;
+				}
+				return NULL;
+			}
 			skin_load_map::iterator iter = mLoadingSkins.find(mesh_id);
 			if (iter == mLoadingSkins.end())
 			{
+				U32 attempt = ++mSkinTraceRequests[mesh_id];
+				LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+					<< " event=getSkinInfo_request_queue"
+					<< " state_before=" << state
+					<< " state_after=pending"
+					<< " attempt=" << attempt
+					<< " retry=" << (mSkinTraceFailedSeen.count(mesh_id) ? 1 : 0)
+					<< " own=" << own_skin
+					<< LL_ENDL;
 				mPendingSkinRequests.push(mesh_id);
 				if (own_skin)
 				{
@@ -2786,7 +2945,17 @@ const LLMeshSkinInfo* LLMeshRepository::getSkinInfo(const LLUUID& mesh_id, const
 			}
 			if (requesting_obj)
 			{
-				mLoadingSkins[mesh_id].insert(requesting_obj->getID());
+				std::pair<uuid_set_t::iterator, bool> added = mLoadingSkins[mesh_id].insert(requesting_obj->getID());
+				if (added.second && in_loading)
+				{
+					LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+						<< " event=getSkinInfo_request_join_pending"
+						<< " state_before=" << state
+						<< " state_after=pending"
+						<< " waiting_objects=" << (S32)mLoadingSkins[mesh_id].size()
+						<< " own=" << own_skin
+						<< LL_ENDL;
+				}
 			}
 		}
 	}

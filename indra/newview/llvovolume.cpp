@@ -1384,6 +1384,10 @@ void LLVOVolume::notifyMeshLoaded()
     }
     updateVisualComplexity();
 }
+void LLVOVolume::notifySkinInfoUnavailable()
+{
+	notifyMeshLoaded();
+}
 void LLVOVolume::sculpt()
 {
 	if (mSculptTexture.notNull())

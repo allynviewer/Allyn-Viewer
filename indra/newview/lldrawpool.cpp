@@ -480,10 +480,12 @@ struct AllynLoadState
 	bool hold;
 	bool reported;
 	F32 bar;
+	S32 worn_seen;
+	F32 worn_changed;
 	bool valid;
 };
 static std::map<LLUUID, AllynLoadState> sAllynLoad;
-static void allynHurry(LLViewerTexture* img)
+static void allynHurry(LLViewerTexture* img, LLVOAvatar* av)
 {
 	if (!img || img->isMissingAsset())
 	{
@@ -498,7 +500,22 @@ static void allynHurry(LLViewerTexture* img)
 	{
 		return;
 	}
-	img->addTextureStats(512.f * 512.f);
+	F32 area = 512.f * 512.f;
+	if (av)
+	{
+		area = llmax(area, av->getPixelArea());
+	}
+	img->addTextureStats(area);
+	LLViewerFetchedTexture* fetched = dynamic_cast<LLViewerFetchedTexture*>(img);
+	if (!fetched)
+	{
+		return;
+	}
+	const S32 want = (av && av->isSelf()) ? LLGLTexture::BOOST_AVATAR_SELF : LLGLTexture::BOOST_AVATAR;
+	if (fetched->getBoostLevel() < want)
+	{
+		fetched->setBoostLevel(want);
+	}
 }
 static void allynMark(F32& at, bool done, F32 waited)
 {
@@ -581,10 +598,10 @@ static void allynCountBake(LLVOAvatar* av, LLAvatarAppearanceDefines::ETextureIn
 	{
 		bakes = false;
 		missing |= 1u << slot;
-		allynHurry(img);
+		allynHurry(img, av);
 	}
 }
-static void allynCountWorn(LLViewerObject* obj, F32& done, F32& total, bool& textures, S32& mesh_wait, S32& face_done, S32& face_total)
+static void allynCountWorn(LLVOAvatar* av, LLViewerObject* obj, F32& done, F32& total, bool& textures, S32& mesh_wait, S32& face_done, S32& face_total)
 {
 	if (!obj || obj->isDead() || obj->isHUDAttachment())
 	{
@@ -606,7 +623,7 @@ static void allynCountWorn(LLViewerObject* obj, F32& done, F32& total, bool& tex
 	{
 		done += 2.f;
 	}
-	const S32 faces = obj->getNumFaces();
+	const S32 faces = llmin(obj->getNumFaces(), obj->getNumTEs());
 	for (S32 i = 0; i < faces; ++i)
 	{
 		total += 1.f;
@@ -615,7 +632,7 @@ static void allynCountWorn(LLViewerObject* obj, F32& done, F32& total, bool& tex
 		if (allynImagePendingCore(face_tex, obj->getTE((U8)i), obj))
 		{
 			textures = false;
-			allynHurry(face_tex);
+			allynHurry(face_tex, av);
 		}
 		else
 		{
@@ -625,7 +642,7 @@ static void allynCountWorn(LLViewerObject* obj, F32& done, F32& total, bool& tex
 	}
 	for (LLViewerObject::child_list_t::const_iterator it = obj->getChildren().begin(); it != obj->getChildren().end(); ++it)
 	{
-		allynCountWorn(it->get(), done, total, textures, mesh_wait, face_done, face_total);
+		allynCountWorn(av, it->get(), done, total, textures, mesh_wait, face_done, face_total);
 	}
 }
 static void allynRefreshAvatarLoad(LLVOAvatar* av)
@@ -646,6 +663,8 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 		st.hold = false;
 		st.reported = false;
 		st.bar = -1.f;
+		st.worn_seen = -1;
+		st.worn_changed = st.first_seen;
 		st.frame = -1;
 		st.valid = true;
 	}
@@ -654,6 +673,12 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 		return;
 	}
 	st.frame = frame;
+	if (st.shown_once)
+	{
+		st.hold = false;
+		st.bar = -1.f;
+		return;
+	}
 	F32 done = 0.f;
 	F32 total = 0.f;
 	bool textures = true;
@@ -695,28 +720,37 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 			}
 		}
 	}
+	S32 worn = 0;
 	for (U32 i = 0; i < av->mAttachedObjectsVector.size(); ++i)
 	{
-		allynCountWorn(av->mAttachedObjectsVector[i].first, done, total, textures, mesh_wait, face_done, face_total);
+		LLViewerObject* worn_obj = av->mAttachedObjectsVector[i].first;
+		if (!worn_obj || worn_obj->isDead() || worn_obj->isHUDAttachment())
+		{
+			continue;
+		}
+		++worn;
+		allynCountWorn(av, worn_obj, done, total, textures, mesh_wait, face_done, face_total);
 	}
 	const S32 pending = (S32)av->mPendingAttachment.size();
 	total += 2.f * (F32)pending;
 	const F32 now = gFrameTimeSeconds;
 	const F32 waited = now - st.first_seen;
-	const bool complete = total <= 0.f || done >= total;
+	if (worn != st.worn_seen)
+	{
+		st.worn_seen = worn;
+		st.worn_changed = now;
+	}
 	const bool geom = mesh_wait == 0 && pending == 0;
+	const bool parts_ready = appearance && bakes_ready && geom;
+	const bool worn_stable = (now - st.worn_changed) >= 1.f;
+	const bool listless = !av->isSelf() && worn == 0 && pending == 0 && appearance && waited < 5.f;
+	const bool complete = parts_ready && worn_stable && !listless;
 	allynMark(st.at_appearance, appearance, waited);
 	allynMark(st.at_bakes, bakes_ready, waited);
 	allynMark(st.at_geom, geom, waited);
 	allynMark(st.at_faces, textures, waited);
 	allynMark(st.at_ready, complete, waited);
 	const bool past = waited > 60.f;
-	if (st.shown_once)
-	{
-		st.hold = false;
-		st.bar = -1.f;
-		return;
-	}
 	const bool still = !complete && !past;
 	if (still)
 	{
@@ -725,7 +759,6 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 	const F32 delay = 3.f;
 	const F32 since = now - st.loading_at;
 	const bool settled = since > delay || (textures && since > 1.f);
-	const S32 worn = (S32)av->mAttachedObjectsVector.size();
 	if (!still && (settled || past))
 	{
 		LL_INFOS("AllynLoad") << av->getFullname()
@@ -829,12 +862,16 @@ U32 allynMarkTextureLoading(const LLDrawInfo& params)
 	}
 	if (obj && obj->isAttachment() && !obj->isHUDAttachment())
 	{
-		LLViewerObject* root = obj->getRootEdit();
-		LLViewerObject* parent = root ? dynamic_cast<LLViewerObject*>(root->getParent()) : NULL;
-		if (parent && parent->isAvatar() && allynAvatarHoldsLoad((LLVOAvatar*)parent))
+		LLVOAvatar* av = obj->getAvatar();
+		if (av)
 		{
-			allynSetLoadingUniform(0xFFFF);
-			return 0xFFFF;
+			if (allynAvatarHoldsLoad(av))
+			{
+				allynSetLoadingUniform(0xFFFF);
+				return 0xFFFF;
+			}
+			allynSetLoadingUniform(0);
+			return 0;
 		}
 	}
 	U32 bits = 0;

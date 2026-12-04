@@ -222,12 +222,14 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, BOOL first_pass, BOOL is_dummy)
 		gGL.getTexUnit(diffuse_channel)->bind(LLViewerTextureManager::getFetchedTexture(IMG_DEFAULT));
 		allyn_force = true;
 	}
-	bool allyn_hold = false;
-	if (mFace && mFace->getViewerObject() && mFace->getViewerObject()->isAvatar())
+	LLVOAvatar* allyn_av = NULL;
+	if (mFace && mFace->getViewerObject())
 	{
-		allyn_hold = allynAvatarHoldsLoad((LLVOAvatar*)mFace->getViewerObject());
+		LLViewerObject* allyn_obj = mFace->getViewerObject();
+		allyn_av = allyn_obj->isAvatar() ? (LLVOAvatar*)allyn_obj : allyn_obj->getAvatar();
 	}
-	const bool allyn_on = allyn_force || allyn_hold || allynImagePending(allyn_tex, mFace);
+	const bool allyn_hold = allyn_av && allynAvatarHoldsLoad(allyn_av);
+	const bool allyn_on = allyn_av ? allyn_hold : (allyn_force || allynImagePending(allyn_tex, mFace));
 	allynMarkTextureLoading(allyn_tex, allyn_on);
 	U32 mask = sRenderMask;
 	U32 start = mMesh->mFaceVertexOffset;

@@ -97,7 +97,8 @@ public:
 		  mBytesToRead(0),
 		  mBytesRead(0),
 		  mRawImage(rawimage),
-		  mRawDiscardLevel(discardlevel)
+		  mRawDiscardLevel(discardlevel),
+		  mMissingBody(false)
 	{
 		mBand = priority & LLWorkerThread::PRIORITY_HIGHBITS;
 		mPriority &= LLWorkerThread::PRIORITY_LOWBITS;
@@ -145,6 +146,7 @@ protected:
 	LLAtomicS32 mBytesRead;
 	LLPointer<LLImageRaw> mRawImage;
 	S32 mRawDiscardLevel;
+	bool mMissingBody;
 };
 class LLTextureCacheLocalFileWorker : public LLTextureCacheWorker
 {
@@ -278,6 +280,7 @@ bool LLTextureCacheRemoteWorker::doRead()
 	bool done = false;
 	S32 idx = -1;
 	S32 local_size = 0;
+	S32 cached_body = 0;
 	std::string local_filename;
 	if (mState == INIT)
 	{
@@ -356,6 +359,7 @@ bool LLTextureCacheRemoteWorker::doRead()
 		else
 		{
 			mImageSize = entry.mImageSize;
+			cached_body = entry.mBodySize;
 			mState = mOffset < TEXTURE_CACHE_ENTRY_SIZE ? HEADER : BODY;
 		}
 	}
@@ -393,7 +397,25 @@ bool LLTextureCacheRemoteWorker::doRead()
 	{
 		std::string filename = mCache->getTextureFileName(mID);
 		S32 filesize = LLAPRFile::size(filename);
-		if (filesize && (filesize + TEXTURE_CACHE_ENTRY_SIZE) > mOffset)
+		if (filesize != cached_body)
+		{
+			FREE_MEM(LLImageBase::getPrivatePool(), mReadData);
+			mReadData = NULL;
+			if (!mCache->hasWriter(mID))
+			{
+				mDataSize = -1;
+				mMissingBody = true;
+				LLTextureCache::sReadErrors += 1;
+				LL_INFOS("AllynLoad") << "cache leitura " << mID << " corpo_tamanho arquivo=" << filesize << " indice=" << cached_body << " #" << LLTextureCache::sReadErrors << LL_ENDL;
+				LL_DEBUGS() << "Body size mismatch for: " << filename << LL_ENDL;
+			}
+			else
+			{
+				mDataSize = 0;
+			}
+			done = true;
+		}
+		else if (filesize && (filesize + TEXTURE_CACHE_ENTRY_SIZE) > mOffset)
 		{
 			S32 max_datasize = TEXTURE_CACHE_ENTRY_SIZE + filesize - mOffset;
 			mDataSize = llmin(max_datasize, mDataSize);
@@ -436,9 +458,6 @@ bool LLTextureCacheRemoteWorker::doRead()
 		else
 		{
 			mDataSize = llmax(TEXTURE_CACHE_ENTRY_SIZE - mOffset, 0);
-			LLTextureCache::sReadErrors += 1;
-			LL_INFOS("AllynLoad") << "cache leitura " << mID << " sem_corpo #" << LLTextureCache::sReadErrors << LL_ENDL;
-			LL_DEBUGS() << "No body file for: " << filename << LL_ENDL;
 		}
 		done = true;
 	}
@@ -457,16 +476,59 @@ bool LLTextureCacheRemoteWorker::doWrite()
 	}
 	if (!done && (mState == CACHE))
 	{
-		bool alreadyCached = false;
 		LLTextureCache::Entry entry;
 		idx = mCache->getHeaderCacheEntry(mID, entry);
-		if(idx < 0)
+		S32 new_body = mDataSize - TEXTURE_CACHE_ENTRY_SIZE;
+		if (new_body < 0)
+		{
+			new_body = 0;
+		}
+		bool same = idx >= 0 && entry.mImageSize == mImageSize && entry.mBodySize == new_body;
+		if (same && mDataSize <= TEXTURE_CACHE_ENTRY_SIZE)
+		{
+			done = true;
+		}
+		else if (mDataSize > TEXTURE_CACHE_ENTRY_SIZE)
+		{
+			S32 file_size = mDataSize - TEXTURE_CACHE_ENTRY_SIZE;
+			std::string filename = mCache->getTextureFileName(mID);
+			S32 bytes_written = LLAPRFile::writeEx(filename, mWriteData + TEXTURE_CACHE_ENTRY_SIZE, 0, file_size);
+			if (bytes_written != file_size)
+			{
+				LL_WARNS() << "LLTextureCacheWorker: "  << mID
+						<< " incorrect number of bytes written to body: " << bytes_written
+						<< " / " << file_size << LL_ENDL;
+				LLTextureCache::sWriteErrors += 1;
+				LL_INFOS("AllynLoad") << "cache gravacao " << mID << " corpo escritos=" << bytes_written << " de=" << file_size << " #" << LLTextureCache::sWriteErrors << LL_ENDL;
+				mDataSize = -1;
+				mCache->removeFromCache(mID);
+				done = true;
+			}
+			else if (same)
+			{
+				done = true;
+			}
+			else
+			{
+				mState = HEADER;
+			}
+		}
+		else
+		{
+			mState = HEADER;
+		}
+	}
+	if (!done && (mState == HEADER))
+	{
+		LLTextureCache::Entry entry;
+		if (idx < 0)
 		{
 			idx = mCache->setHeaderCacheEntry(mID, entry, mImageSize, mDataSize);
 		}
 		else
 		{
-			alreadyCached = mCache->updateEntry(idx, entry, mImageSize, mDataSize);
+			mCache->getHeaderCacheEntry(mID, entry);
+			mCache->updateEntry(idx, entry, mImageSize, mDataSize);
 		}
 		if (idx < 0)
 		{
@@ -474,17 +536,6 @@ bool LLTextureCacheRemoteWorker::doWrite()
 					<< " Unable to create header entry for writing!" << LL_ENDL;
 			mDataSize = -1;
 			done = true;
-		}
-		else
-		{
-			if (alreadyCached && (mDataSize <= TEXTURE_CACHE_ENTRY_SIZE))
-			{
-				done = true;
-			}
-			else
-			{
-				mState = alreadyCached ? BODY : HEADER;
-			}
 		}
 	}
 	if (!done && (mState == HEADER))
@@ -505,43 +556,14 @@ bool LLTextureCacheRemoteWorker::doWrite()
 		{
 			bytes_written = LLAPRFile::writeEx(mCache->mHeaderDataFileName, mWriteData, offset, size);
 		}
-		if (bytes_written <= 0)
+		if (bytes_written != size)
 		{
 			LL_WARNS() << "LLTextureCacheWorker: "  << mID
 					<< " Unable to write header entry!" << LL_ENDL;
 			LLTextureCache::sWriteErrors += 1;
 			LL_INFOS("AllynLoad") << "cache gravacao " << mID << " cabecalho #" << LLTextureCache::sWriteErrors << LL_ENDL;
 			mDataSize = -1;
-			done = true;
-		}
-		if (mDataSize <= bytes_written)
-		{
-			done = true;
-		}
-		else
-		{
-			mState = BODY;
-		}
-	}
-	if (!done && (mState == BODY))
-	{
-		llassert(mDataSize > TEXTURE_CACHE_ENTRY_SIZE);
-		S32 file_size = mDataSize - TEXTURE_CACHE_ENTRY_SIZE;
-		{
-			std::string filename = mCache->getTextureFileName(mID);
-			S32 bytes_written = LLAPRFile::writeEx(	filename,
-													mWriteData + TEXTURE_CACHE_ENTRY_SIZE,
-													0, file_size);
-			if (bytes_written <= 0)
-			{
-				LL_WARNS() << "LLTextureCacheWorker: "  << mID
-						<< " incorrect number of bytes written to body: " << bytes_written
-						<< " / " << file_size << LL_ENDL;
-				LLTextureCache::sWriteErrors += 1;
-				LL_INFOS("AllynLoad") << "cache gravacao " << mID << " corpo escritos=" << bytes_written << " de=" << file_size << " #" << LLTextureCache::sWriteErrors << LL_ENDL;
-				mDataSize = -1;
-				done = true;
-			}
+			mCache->removeFromCache(mID);
 		}
 		done = true;
 	}
@@ -609,7 +631,27 @@ void LLTextureCacheWorker::endWork(S32 param, bool aborted)
 	  {
 		  if (mDataSize < 0)
 		  {
-			  mCache->removeFromCache(mID);
+			  bool remove_entry = true;
+			  if (param == 0 && mMissingBody)
+			  {
+				  if (mCache->hasWriterLocked(mID))
+				  {
+					  remove_entry = false;
+				  }
+				  else
+				  {
+					  LLTextureCache::Entry entry;
+					  S32 idx = mCache->getHeaderCacheEntry(mID, entry);
+					  if (idx < 0 || LLAPRFile::size(mCache->getTextureFileName(mID)) == entry.mBodySize)
+					  {
+						  remove_entry = false;
+					  }
+				  }
+			  }
+			  if (remove_entry)
+			  {
+				  mCache->removeFromCache(mID);
+			  }
 		  }
 		  break;
 	  }
@@ -918,8 +960,13 @@ S32 LLTextureCache::openAndReadEntry(const LLUUID& id, Entry& entry, bool create
 		{
 			LL_WARNS() << "corrupted entry: " << id << " entry image size: " << entry.mImageSize << " entry body size: " << entry.mBodySize << LL_ENDL;
 			std::string tex_filename = getTextureFileName(id);
-			removeEntry(idx, entry, tex_filename);
+			bool remove_file = removeEntry(idx, entry, tex_filename, false);
+			writeEntryToHeaderImmediately(idx, entry);
 			mUpdatedEntryMap.erase(idx);
+			if (remove_file)
+			{
+				LLAPRFile::remove(tex_filename);
+			}
 			idx = -1;
 		}
 	}
@@ -1198,10 +1245,14 @@ void LLTextureCache::readHeaderCache()
 			}
 			if (purge_list.size() > 0)
 			{
+				std::vector<std::string> removed_files;
 				for (std::set<U32>::iterator iter = purge_list.begin(); iter != purge_list.end(); ++iter)
 				{
 					std::string tex_filename = getTextureFileName(entries[*iter].mID);
-					removeEntry((S32)*iter, entries[*iter], tex_filename);
+					if (removeEntry((S32)*iter, entries[*iter], tex_filename, false))
+					{
+						removed_files.push_back(tex_filename);
+					}
 				}
 				std::vector<Entry> new_entries;
 				for (U32 i=0; i<num_entries; i++)
@@ -1216,6 +1267,10 @@ void LLTextureCache::readHeaderCache()
 				mHeaderEntriesInfo.mEntries = new_entries.size();
 				writeEntriesHeader();
 				writeEntriesAndClose(new_entries);
+				for (size_t n = 0; n < removed_files.size(); ++n)
+				{
+					LLAPRFile::remove(removed_files[n]);
+				}
 				mHeaderMutex.unlock();
 				readHeaderCache();
 				mHeaderMutex.lock();
@@ -1342,6 +1397,7 @@ void LLTextureCache::purgeTextures(bool validate)
 	S64 cache_size = mTexturesSizeTotal;
 	S64 purged_cache_size = (sCacheMaxTexturesSize * (S64)((1.f-TEXTURE_CACHE_PURGE_AMOUNT)*100)) / 100;
 	S32 purge_count = 0;
+	std::vector<std::string> removed_files;
 	for (time_idx_set_t::iterator iter = time_idx_set.begin();
 		 iter != time_idx_set.end(); ++iter)
 	{
@@ -1378,7 +1434,10 @@ void LLTextureCache::purgeTextures(bool validate)
 			cache_size -= entries[idx].mBodySize;
 			if(validate)
 			{
-				removeEntry(idx, entries[idx], filename);
+				if (removeEntry(idx, entries[idx], filename, false))
+				{
+					removed_files.push_back(filename);
+				}
 			}
 			else
 			{
@@ -1388,6 +1447,10 @@ void LLTextureCache::purgeTextures(bool validate)
 	}
 	LL_DEBUGS("TextureCache") << "TEXTURE CACHE: Writing Entries: " << num_entries << LL_ENDL;
 	writeEntriesAndClose(entries);
+	for (size_t n = 0; n < removed_files.size(); ++n)
+	{
+		LLAPRFile::remove(removed_files[n]);
+	}
 	LLAppViewer::instance()->resumeMainloopTimeout();
 	LL_INFOS("TextureCache") << "TEXTURE CACHE:"
 			<< " PURGED: " << purge_count
@@ -1553,10 +1616,25 @@ void LLTextureCache::removeCachedTexture(const LLUUID& id)
 		mTexturesSizeTotal -= mTexturesSizeMap[id];
 		mTexturesSizeMap.erase(id);
 	}
-	mHeaderIDMap.erase(id);
-	LLAPRFile::remove(getTextureFileName(id));
+	id_map_t::iterator iter = mHeaderIDMap.find(id);
+	S32 idx = -1;
+	if (iter != mHeaderIDMap.end())
+	{
+		idx = iter->second;
+		mHeaderIDMap.erase(iter);
+	}
+	std::string filename = getTextureFileName(id);
+	if (idx >= 0)
+	{
+		Entry entry;
+		entry.mID = id;
+		entry.mImageSize = -1;
+		entry.mBodySize = 0;
+		writeEntryToHeaderImmediately(idx, entry);
+	}
+	LLAPRFile::remove(filename);
 }
-void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename)
+bool LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename, bool delete_file)
 {
  	bool file_maybe_exists = true;
 	if(idx >= 0)
@@ -1579,27 +1657,51 @@ void LLTextureCache::removeEntry(S32 idx, Entry& entry, std::string& filename)
 		mTexturesSizeMap.erase(entry.mID);
 		mFreeList.insert(idx);
 	}
-	if (file_maybe_exists)
+	if (file_maybe_exists && delete_file)
 	{
 		LLAPRFile::remove(filename);
 	}
+	return file_maybe_exists;
+}
+bool LLTextureCache::hasWriterLocked(const LLUUID& id)
+{
+	for (handle_map_t::iterator iter = mWriters.begin(); iter != mWriters.end(); ++iter)
+	{
+		LLTextureCacheWorker* worker = iter->second;
+		if (worker && worker->mID == id)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+bool LLTextureCache::hasWriter(const LLUUID& id)
+{
+	LLMutexLock lock(&mWorkersMutex);
+	return hasWriterLocked(id);
 }
 bool LLTextureCache::removeFromCache(const LLUUID& id)
 {
 	bool ret = false;
+	bool remove_file = false;
+	std::string tex_filename;
 	if (!mReadOnly)
 	{
 		lockHeaders();
 		Entry entry;
 		S32 idx = openAndReadEntry(id, entry, false);
-		std::string tex_filename = getTextureFileName(id);
-		removeEntry(idx, entry, tex_filename);
+		tex_filename = getTextureFileName(id);
+		remove_file = removeEntry(idx, entry, tex_filename, false);
 		if (idx >= 0)
 		{
 			writeEntryToHeaderImmediately(idx, entry);
 			ret = true;
 		}
 		unlockHeaders();
+		if (remove_file)
+		{
+			LLAPRFile::remove(tex_filename);
+		}
 	}
 	return ret;
 }

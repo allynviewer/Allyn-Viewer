@@ -211,6 +211,7 @@ public:
 	std::deque<LLUUID> mSkinReady;
 	S32 mSkinSkip;
 	std::queue<LLMeshSkinInfo> mSkinInfoQ;
+	std::queue<LLUUID> mSkinUnavailableQ;
 	LLMutex* mSkinInfoQMutex;
 	uuid_set_t mDecompositionRequests;
 	uuid_set_t mPhysicsShapeRequests;
@@ -470,6 +471,7 @@ public:
 	void notifyMeshLoaded(const LLVolumeParams& mesh_params, LLVolume* volume);
 	void notifyMeshUnavailable(const LLVolumeParams& mesh_params, S32 lod);
 	void notifySkinInfoReceived(LLMeshSkinInfo& info);
+	void notifySkinInfoUnavailable(const LLUUID& mesh_id);
 	void notifyDecompositionReceived(LLModel::Decomposition* info);
 	S32 getActualMeshLOD(const LLVolumeParams& mesh_params, S32 lod);
 	static S32 getActualMeshLOD(LLSD& header, S32 lod);
@@ -490,6 +492,10 @@ public:
 	mesh_load_map mLoadingMeshes[4];
 	typedef absl::node_hash_map<LLUUID, LLMeshSkinInfo> skin_map;
 	skin_map mSkinMap;
+	uuid_set_t mUnavailableSkins;
+	std::map<LLUUID, U32> mSkinTraceRequests;
+	uuid_set_t mSkinTraceFailedSeen;
+	uuid_set_t mSkinTraceUnavailableReported;
 	typedef std::map<LLUUID, LLModel::Decomposition*> decomposition_map;
 	decomposition_map mDecompositionMap;
 	LLMutex*					mMeshMutex;

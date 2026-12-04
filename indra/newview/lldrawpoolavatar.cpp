@@ -1459,8 +1459,8 @@ void LLDrawPoolAvatar::renderRigged(LLVOAvatar* avatar, U32 type, bool glow)
 				}
 			}
 			LLViewerTexture* allyn_shown = (mat && is_mats_render) ? face->getTexture(LLRender::DIFFUSE_MAP) : face->getTexture();
-			const bool allyn_hold = allynAvatarHoldsLoad(avatar) && !(vobj && vobj->isHUDAttachment());
-			const bool allyn_on = allyn_hold || allynImagePending(allyn_shown, face);
+			const bool allyn_hud = vobj && vobj->isHUDAttachment();
+			const bool allyn_on = allyn_hud ? allynImagePending(allyn_shown, face) : allynAvatarHoldsLoad(avatar);
 			if (allyn_on && (glow || type == RIGGED_SHINY || type == RIGGED_FULLBRIGHT_SHINY))
 			{
 				continue;
