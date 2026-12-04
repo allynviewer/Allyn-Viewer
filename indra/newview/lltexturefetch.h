@@ -93,6 +93,7 @@ public:
 	void noteViewerAccept() { mViewerAccept += 1; }
 	void noteGpuReplace() { mGpuReplace += 1; }
     S32 getPending();
+	void logLoadPulse();
 	void lockQueue() { mQueueMutex.lock(); }
 	void unlockQueue() { mQueueMutex.unlock(); }
 	LLTextureFetchWorker* getWorker(const LLUUID& id);
@@ -162,6 +163,12 @@ private:
 	LLAtomicU32 mHttpOtherFailCount;
 	LLAtomicU32 mHttpMapFailCount;
 	LLAtomicU32 mHttpTextureBytes;
+	LLAtomicU32 mCacheServed;
+	LLAtomicU32 mCachePartial;
+	LLAtomicU32 mCacheMiss;
+	LLAtomicU32 mCacheSkipped;
+	LLAtomicU32 mCacheWriteOk;
+	LLAtomicU32 mCacheWriteFail;
 	S32 mDecodeSlots;
 	LLAtomicS32 mDecodesInFlight;
 	LLAtomicS32 mFirstShowWaiting;

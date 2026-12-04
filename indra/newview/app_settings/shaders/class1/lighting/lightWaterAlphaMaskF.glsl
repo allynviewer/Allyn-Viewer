@@ -4,6 +4,7 @@
  * $LicenseInfo:firstyear=2011&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2011, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -39,7 +40,17 @@ VARYING vec2 vary_texcoord0;
 
 void default_lighting_water()
 {
-	vec4 color = diffuseLookup(vary_texcoord0.xy)  * vertex_color; //Shader is used on alpha faces too. Need alpha component.
+	vec4 color = diffuseLookup(vary_texcoord0.xy);
+	if (allynHere())
+	{
+		if (allyn_src_a < minimum_alpha)
+		{
+			discard;
+		}
+		frag_color = color;
+		return;
+	}
+	color *= vertex_color; //Shader is used on alpha faces too. Need alpha component.
 
 	if (color.a < minimum_alpha)
 	{

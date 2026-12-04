@@ -38,8 +38,14 @@ vec3 scaleSoftClip(vec3 light);
 
 void default_lighting() 
 {
-	vec4 color = diffuseLookup(vary_texcoord0.xy) * vertex_color;
-	
+	vec4 color = diffuseLookup(vary_texcoord0.xy);
+	if (allynHere())
+	{
+		frag_color = color;
+		return;
+	}
+	color *= vertex_color;
+
 	color.rgb = atmosLighting(color.rgb);
 
 	color.rgb = scaleSoftClip(color.rgb);

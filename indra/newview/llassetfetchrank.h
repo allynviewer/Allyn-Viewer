@@ -43,9 +43,14 @@ namespace AllynAssetRank
 	{
 		return clampPx(px * 2.f) + NOTHING_SHOWN;
 	}
-	inline U32 textureRank(F32 px, bool)
+	inline U32 textureRank(F32 px, bool shown)
 	{
-		return clampPx(px);
+		U32 rank = clampPx(px);
+		if (!shown)
+		{
+			rank += NOTHING_SHOWN;
+		}
+		return rank;
 	}
 	inline U32 fetchRank(F32 px, bool shown, bool ahead)
 	{

@@ -4,6 +4,7 @@
  * $LicenseInfo:firstyear=2007&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2007, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -33,6 +34,10 @@ ATTRIBUTE vec2 texcoord0;
 
 VARYING vec4 vertex_color;
 VARYING vec2 vary_texcoord0;
+#ifdef ALLYN_POS
+VARYING vec3 vary_allyn_pos;
+VARYING vec3 vary_allyn_nrm;
+#endif
 
 
 void calcAtmospherics(vec3 inPositionEye);
@@ -48,6 +53,10 @@ void main()
 	vec3 pos = (mat*vec4(position.xyz, 1.0)).xyz;
 	
 	vertex_color = emissive;
+#ifdef ALLYN_POS
+	vary_allyn_pos = position;
+	vary_allyn_nrm = vec3(0.0, 0.0, 1.0);
+#endif
 
 	calcAtmospherics(pos.xyz);
 

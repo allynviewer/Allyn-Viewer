@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2002&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -1101,14 +1102,12 @@ void LLSpatialBridge::setVisible(LLCamera& camera_in, std::vector<LLDrawable*>* 
 			av = objparent->mDrawable;
 			LLSpatialGroup* group = av->getSpatialGroup();
 			BOOL impostor = FALSE;
-			BOOL loaded = FALSE;
 			if (objparent->isAvatar())
 			{
 				LLVOAvatar* avatarp = (LLVOAvatar*) objparent;
 				if (avatarp->isVisible())
 				{
-					impostor = objparent->isAvatar() && ((LLVOAvatar*) objparent)->isImpostor();
-					loaded   = objparent->isAvatar() && ((LLVOAvatar*) objparent)->isFullyLoaded();
+					impostor = avatarp->isImpostor();
 				}
 				else
 				{
@@ -1117,8 +1116,7 @@ void LLSpatialBridge::setVisible(LLCamera& camera_in, std::vector<LLDrawable*>* 
 			}
 			if (!group ||
 				LLDrawable::getCurrentFrame() - av->getVisible() > 1 ||
-				impostor ||
-				!loaded)
+				impostor)
 			{
 				return;
 			}

@@ -2668,34 +2668,7 @@ void LLVOAvatar::idleUpdateLoadingEffect()
 		}
 		else
 		{
-			LLPartSysData particle_parameters;
-			particle_parameters.mPartData.mMaxAge            = 4.f;
-			particle_parameters.mPartData.mStartScale.mV[VX] = 0.8f;
-			particle_parameters.mPartData.mStartScale.mV[VX] = 0.8f;
-			particle_parameters.mPartData.mStartScale.mV[VY] = 1.0f;
-			particle_parameters.mPartData.mEndScale.mV[VX]   = 0.02f;
-			particle_parameters.mPartData.mEndScale.mV[VY]   = 0.02f;
-			particle_parameters.mPartData.mStartColor        = LLColor4(1, 1, 1, 0.5f);
-			particle_parameters.mPartData.mEndColor          = LLColor4(1, 1, 1, 0.0f);
-			particle_parameters.mPartData.mStartScale.mV[VX] = 0.8f;
-			LLViewerTexture* cloud = LLViewerTextureManager::getFetchedTextureFromFile("cloud-particle.j2c");
-			particle_parameters.mPartImageID                 = cloud->getID();
-			particle_parameters.mMaxAge                      = 0.f;
-			particle_parameters.mPattern                     = LLPartSysData::LL_PART_SRC_PATTERN_ANGLE_CONE;
-			particle_parameters.mInnerAngle                  = F_PI;
-			particle_parameters.mOuterAngle                  = 0.f;
-			particle_parameters.mBurstRate                   = 0.02f;
-			particle_parameters.mBurstRadius                 = 0.0f;
-			particle_parameters.mBurstPartCount              = 1;
-			particle_parameters.mBurstSpeedMin               = 0.1f;
-			particle_parameters.mBurstSpeedMax               = 1.f;
-			particle_parameters.mPartData.mFlags             = ( LLPartData::LL_PART_INTERP_COLOR_MASK | LLPartData::LL_PART_INTERP_SCALE_MASK |
-																 LLPartData::LL_PART_EMISSIVE_MASK |
-																 LLPartData::LL_PART_TARGET_POS_MASK );
-			if (!mIsDummy && !isTooComplex())
-			{
-				setParticleSource(particle_parameters, getID());
-			}
+			deleteParticleSource();
 		}
 	}
 }
@@ -4239,11 +4212,12 @@ U32 LLVOAvatar::renderSkinned(EAvatarRenderPass pass)
 			gGL.setAlphaRejectSettings(LLRender::CF_GREATER, 0.5f);
 		}
 		BOOL first_pass = TRUE;
+		const bool allyn_grid = !isFullyLoaded();
 		if (!LLDrawPoolAvatar::sSkipOpaque)
 		{
 			if (!isSelf() || gAgent.needsRenderHead() || LLPipeline::sShadowRender)
 			{
-				if (isTextureVisible(TEX_HEAD_BAKED) || isUIAvatar())
+				if (isTextureVisible(TEX_HEAD_BAKED) || isUIAvatar() || allyn_grid)
 				{
 					LLViewerJoint* head_mesh = getViewerJoint(MESH_ID_HEAD);
 					if (head_mesh)
@@ -4253,7 +4227,7 @@ U32 LLVOAvatar::renderSkinned(EAvatarRenderPass pass)
 					first_pass = FALSE;
 				}
 			}
-			if (isTextureVisible(TEX_UPPER_BAKED) || isUIAvatar())
+			if (isTextureVisible(TEX_UPPER_BAKED) || isUIAvatar() || allyn_grid)
 			{
 				LLViewerJoint* upper_mesh = getViewerJoint(MESH_ID_UPPER_BODY);
 				if (upper_mesh)
@@ -4262,7 +4236,7 @@ U32 LLVOAvatar::renderSkinned(EAvatarRenderPass pass)
 				}
 				first_pass = FALSE;
 			}
-			if (isTextureVisible(TEX_LOWER_BAKED) || isUIAvatar())
+			if (isTextureVisible(TEX_LOWER_BAKED) || isUIAvatar() || allyn_grid)
 			{
 				LLViewerJoint* lower_mesh = getViewerJoint(MESH_ID_LOWER_BODY);
 				if (lower_mesh)
@@ -4289,7 +4263,7 @@ U32 LLVOAvatar::renderSkinned(EAvatarRenderPass pass)
 U32 LLVOAvatar::renderTransparent(BOOL first_pass)
 {
 	U32 num_indices = 0;
-	if( isWearingWearableType( LLWearableType::WT_SKIRT ) && (isUIAvatar() || isTextureVisible(TEX_SKIRT_BAKED)) )
+	if( isWearingWearableType( LLWearableType::WT_SKIRT ) && (isUIAvatar() || isTextureVisible(TEX_SKIRT_BAKED) || !isFullyLoaded()) )
 	{
 		gGL.setAlphaRejectSettings(LLRender::CF_GREATER, 0.25f);
 		LLViewerJoint* skirt_mesh = getViewerJoint(MESH_ID_SKIRT);
@@ -4306,7 +4280,7 @@ U32 LLVOAvatar::renderTransparent(BOOL first_pass)
 		{
 			gGL.setAlphaRejectSettings(LLRender::CF_GREATER, 0.5f);
 		}
-		if (isTextureVisible(TEX_HEAD_BAKED))
+		if (isTextureVisible(TEX_HEAD_BAKED) || !isFullyLoaded())
 		{
 			LLViewerJoint* eyelash_mesh = getViewerJoint(MESH_ID_EYELASH);
 			if (eyelash_mesh)
@@ -4318,12 +4292,12 @@ U32 LLVOAvatar::renderTransparent(BOOL first_pass)
 		bool show_hair = false;
 		if (isControlAvatar())
 		{
-			show_hair = isTextureVisible(TEX_HAIR_BAKED);
+			show_hair = isTextureVisible(TEX_HAIR_BAKED) || !isFullyLoaded();
 		}
 		else
 		{
 			auto image = getImage(TEX_HAIR_BAKED, 0);
-			show_hair = LLDrawPoolAlpha::sShowDebugAlpha || (image && image->getID() != IMG_INVISIBLE);
+			show_hair = LLDrawPoolAlpha::sShowDebugAlpha || (image && image->getID() != IMG_INVISIBLE) || !isFullyLoaded();
 		}
 		if (show_hair)
 		{
@@ -4362,7 +4336,7 @@ U32 LLVOAvatar::renderRigid()
 	{
 		gGL.setAlphaRejectSettings(LLRender::CF_GREATER, 0.5f);
 	}
-	if (isTextureVisible(TEX_EYES_BAKED)  || isUIAvatar())
+	if (isTextureVisible(TEX_EYES_BAKED)  || isUIAvatar() || !isFullyLoaded())
 	{
 		LLViewerJoint* eyeball_left = getViewerJoint(MESH_ID_EYEBALL_LEFT);
 		LLViewerJoint* eyeball_right = getViewerJoint(MESH_ID_EYEBALL_RIGHT);
@@ -6992,6 +6966,13 @@ void LLVOAvatar::updateMeshTextures()
 					src_callback_list, paused );
 				mLoadedCallbacksPaused |= paused;
 				checkTextureLoading();
+				if (baked_img
+					&& !baked_img->isMissingAsset()
+					&& baked_img->hasGLTexture()
+					&& baked_img->getDiscardLevel() >= 0)
+				{
+					useBakedTexture(baked_img->getID());
+				}
 			}
 		}
 		else if (layerset && isUsingLocalAppearance())
@@ -8280,7 +8261,7 @@ void LLVOAvatar::onBakedTextureLoaded(BOOL success,
 	{
 		delete avatar_idp;
 	}
-	if( selfp && success && final )
+	if( selfp && success )
 	{
 		selfp->useBakedTexture( id );
 	}

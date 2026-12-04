@@ -4,6 +4,7 @@
  * $LicenseInfo:firstyear=2007&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2007, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -39,8 +40,14 @@ vec3 fullbrightScaleSoftClip(vec3 light);
 
 void fullbright_lighting()
 {
-	vec4 color = diffuseLookup(vary_texcoord0.xy) * vertex_color;
-	
+	vec4 color = diffuseLookup(vary_texcoord0.xy);
+	if (allynHere())
+	{
+		frag_color = color;
+		return;
+	}
+	color *= vertex_color;
+
 	color.rgb = pow(color.rgb, vec3(texture_gamma));
 
 	color.rgb = fullbrightAtmosTransport(color.rgb);

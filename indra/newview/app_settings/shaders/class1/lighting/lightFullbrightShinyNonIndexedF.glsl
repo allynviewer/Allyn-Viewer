@@ -72,11 +72,26 @@ uniform sampler2D diffuseMap;
 vec3 fullbrightShinyAtmosTransport(vec3 light);
 vec3 fullbrightScaleSoftClip(vec3 light);
 
+#ifdef ALLYN_POS
+uniform int allyn_loading;
+void allynCapture();
+vec4 allynApply(vec4 c);
+#endif
+
 void fullbright_shiny_lighting()
 {
+#ifdef ALLYN_POS
+	allynCapture();
+#endif
 	vec4 color = texture2D(diffuseMap, vary_texcoord0.xy);
+#ifdef ALLYN_POS
+	if ((allyn_loading - (allyn_loading / 2) * 2) != 0)
+	{
+		frag_color = allynApply(color);
+		return;
+	}
+#endif
 	color.rgb *= vertex_color.rgb;
-	
 	vec3 envColor = textureCube(environmentMap, vary_texcoord1.xyz, pbr_shiny_lod()).rgb;
 	color.rgb = mix(color.rgb, envColor.rgb, pbr_shiny_amount(vertex_color.a));
 
@@ -85,6 +100,10 @@ void fullbright_shiny_lighting()
 	color.rgb = fullbrightScaleSoftClip(color.rgb);
 
 	color.a = 0.0;
+
+#ifdef ALLYN_POS
+	color = allynApply(color);
+#endif
 
 	frag_color = color;
 }

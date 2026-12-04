@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2005&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -366,6 +367,22 @@ BOOL LLGLSLShader::createShader(std::vector<LLStaticHashedString> * attributes,
 }
 BOOL LLGLSLShader::attachObject(std::string object)
 {
+	if (mDefines.find("ALLYN_POS") != mDefines.end()
+		&& (object == "lighting/lightAlphaMaskNonIndexedF.glsl"
+			|| object == "lighting/lightFullbrightNonIndexedAlphaMaskF.glsl"
+			|| object == "lighting/lightShinyNonIndexedF.glsl"
+			|| object == "lighting/lightFullbrightShinyNonIndexedF.glsl"))
+	{
+		S32 level = mShaderLevel;
+		GLhandleARB handle = LLShaderMgr::instance()->loadShaderFile(object, level, GL_FRAGMENT_SHADER_ARB, &mDefines, mFeatures.mIndexedTextureChannels);
+		if (handle == 0)
+		{
+			return FALSE;
+		}
+		glAttachObjectARB(mProgramObject, handle);
+		stop_glerror();
+		return TRUE;
+	}
 	std::multimap<std::string, LLShaderMgr::CachedObjectInfo>::iterator it = LLShaderMgr::instance()->mShaderObjects.begin();
 	for(; it!=LLShaderMgr::instance()->mShaderObjects.end(); it++)
 	{

@@ -803,6 +803,7 @@ BOOL LLViewerShaderMgr::loadShadersDeferred()
 		gDeferredNonIndexedDiffuseAlphaMaskProgram.mShaderFiles.clear();
 		gDeferredNonIndexedDiffuseAlphaMaskProgram.mShaderFiles.push_back(make_pair("deferred/diffuseV.glsl", GL_VERTEX_SHADER_ARB));
 		gDeferredNonIndexedDiffuseAlphaMaskProgram.mShaderFiles.push_back(make_pair("deferred/diffuseAlphaMaskF.glsl", GL_FRAGMENT_SHADER_ARB));
+		gDeferredNonIndexedDiffuseAlphaMaskProgram.addPermutation("ALLYN_POS", "1");
 		gDeferredNonIndexedDiffuseAlphaMaskProgram.mShaderLevel = mVertexShaderLevel[SHADER_DEFERRED];
 		success = gDeferredNonIndexedDiffuseAlphaMaskProgram.createShader(NULL, NULL);
 	}
@@ -1224,6 +1225,7 @@ BOOL LLViewerShaderMgr::loadShadersDeferred()
 		gDeferredSkinnedFullbrightProgram.mShaderFiles.clear();
 		gDeferredSkinnedFullbrightProgram.mShaderFiles.push_back(make_pair("objects/fullbrightSkinnedV.glsl", GL_VERTEX_SHADER_ARB));
 		gDeferredSkinnedFullbrightProgram.mShaderFiles.push_back(make_pair("deferred/fullbrightF.glsl", GL_FRAGMENT_SHADER_ARB));
+		gDeferredSkinnedFullbrightProgram.addPermutation("ALLYN_POS", "1");
 		gDeferredSkinnedFullbrightProgram.mShaderLevel = mVertexShaderLevel[SHADER_OBJECT];
 		success = gDeferredSkinnedFullbrightProgram.createShader(NULL, NULL);
 	}
@@ -1238,6 +1240,7 @@ BOOL LLViewerShaderMgr::loadShadersDeferred()
 		gDeferredSkinnedFullbrightShinyProgram.mShaderFiles.clear();
 		gDeferredSkinnedFullbrightShinyProgram.mShaderFiles.push_back(make_pair("objects/fullbrightShinySkinnedV.glsl", GL_VERTEX_SHADER_ARB));
 		gDeferredSkinnedFullbrightShinyProgram.mShaderFiles.push_back(make_pair("deferred/fullbrightShinyF.glsl", GL_FRAGMENT_SHADER_ARB));
+		gDeferredSkinnedFullbrightShinyProgram.addPermutation("ALLYN_POS", "1");
 		gDeferredSkinnedFullbrightShinyProgram.mShaderLevel = mVertexShaderLevel[SHADER_OBJECT];
 		success = gDeferredSkinnedFullbrightShinyProgram.createShader(NULL, NULL);
 	}
@@ -1552,6 +1555,8 @@ BOOL LLViewerShaderMgr::loadShadersObject()
 		gObjectAlphaMaskNoColorProgram.mShaderFiles.clear();
 		gObjectAlphaMaskNoColorProgram.mShaderFiles.push_back(make_pair("objects/simpleNoColorV.glsl", GL_VERTEX_SHADER_ARB));
 		gObjectAlphaMaskNoColorProgram.mShaderFiles.push_back(make_pair("objects/simpleF.glsl", GL_FRAGMENT_SHADER_ARB));
+		gObjectAlphaMaskNoColorProgram.addPermutation("ALLYN_POS", "1");
+		gObjectAlphaMaskNoColorProgram.mShaderFiles.push_back(make_pair("objects/allynForwardF.glsl", GL_FRAGMENT_SHADER_ARB));
 		gObjectAlphaMaskNoColorProgram.mShaderLevel = mVertexShaderLevel[SHADER_OBJECT];
 		success = gObjectAlphaMaskNoColorProgram.createShader(NULL, NULL);
 	}
@@ -1716,6 +1721,11 @@ BOOL LLViewerShaderMgr::loadShadersObject()
 			gObjectSimpleProgram[i].mShaderLevel = mVertexShaderLevel[SHADER_OBJECT];
 			if(fog)
 				gObjectSimpleProgram[i].mShaderGroup = LLGLSLShader::SG_WATER;
+			if (no_index && !fog)
+			{
+				gObjectSimpleProgram[i].addPermutation("ALLYN_POS", "1");
+				gObjectSimpleProgram[i].mShaderFiles.push_back(make_pair("objects/allynForwardF.glsl", GL_FRAGMENT_SHADER_ARB));
+			}
 			if(!(success = gObjectSimpleProgram[i].createShader(NULL, NULL)))
 				break;
 			features.calculatesLighting = false;
@@ -1740,6 +1750,11 @@ BOOL LLViewerShaderMgr::loadShadersObject()
 			gObjectFullbrightProgram[i].mShaderLevel = mVertexShaderLevel[SHADER_OBJECT];
 			if(fog)
 				gObjectFullbrightProgram[i].mShaderGroup = LLGLSLShader::SG_WATER;
+			if (no_index && !fog)
+			{
+				gObjectFullbrightProgram[i].addPermutation("ALLYN_POS", "1");
+				gObjectFullbrightProgram[i].mShaderFiles.push_back(make_pair("objects/allynForwardF.glsl", GL_FRAGMENT_SHADER_ARB));
+			}
 			if(!(success = gObjectFullbrightProgram[i].createShader(NULL, NULL)))
 				break;
 			if(!shiny)
@@ -1752,6 +1767,11 @@ BOOL LLViewerShaderMgr::loadShadersObject()
 				gObjectEmissiveProgram[i].mShaderLevel = mVertexShaderLevel[SHADER_OBJECT];
 				if(fog)
 					gObjectEmissiveProgram[i].mShaderGroup = LLGLSLShader::SG_WATER;
+				if (no_index && !fog)
+				{
+					gObjectEmissiveProgram[i].addPermutation("ALLYN_POS", "1");
+					gObjectEmissiveProgram[i].mShaderFiles.push_back(make_pair("objects/allynForwardF.glsl", GL_FRAGMENT_SHADER_ARB));
+				}
 				if(!(success = gObjectEmissiveProgram[i].createShader(NULL, NULL)))
 					break;
 			}
@@ -1802,6 +1822,8 @@ BOOL LLViewerShaderMgr::loadShadersAvatar()
 		gAvatarProgram.mShaderFiles.clear();
 		gAvatarProgram.mShaderFiles.push_back(make_pair("avatar/avatarV.glsl", GL_VERTEX_SHADER_ARB));
 		gAvatarProgram.mShaderFiles.push_back(make_pair("avatar/avatarF.glsl", GL_FRAGMENT_SHADER_ARB));
+		gAvatarProgram.addPermutation("ALLYN_POS", "1");
+		gAvatarProgram.mShaderFiles.push_back(make_pair("objects/allynForwardF.glsl", GL_FRAGMENT_SHADER_ARB));
 		gAvatarProgram.mShaderLevel = mVertexShaderLevel[SHADER_AVATAR];
 		success = gAvatarProgram.createShader(NULL, NULL);
 		if (success)

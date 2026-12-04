@@ -6,6 +6,7 @@
  * $LicenseInfo:firstyear=2010&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -26,6 +27,8 @@
  */
 #include "llviewerprecompiledheaders.h"
 #include "llhudnametag.h"
+#include "lldrawpool.h"
+#include "llvoavatar.h"
 #include "llrender.h"
 #include "llagent.h"
 #include "llviewercontrol.h"
@@ -271,6 +274,50 @@ void LLHUDNameTag::renderText(BOOL for_select)
 	LLRect screen_rect;
 	screen_rect.setCenterAndSize(0, static_cast<S32>(lltrunc(-mHeight / 2 + mOffsetY)), static_cast<S32>(lltrunc(mWidth)), static_cast<S32>(lltrunc(mHeight)));
 	imagep->draw3D(render_position, x_pixel_vec, y_pixel_vec, screen_rect, bg_color);
+	if (!for_select && mSourceObject && mSourceObject->isAvatar())
+	{
+		const F32 allyn_bar = allynAvatarLoadBar((LLVOAvatar*)mSourceObject.get());
+		if (allyn_bar >= 0.f)
+		{
+			const F32 inset = 4.f;
+			const F32 x0 = -mWidth * 0.5f + inset;
+			const F32 x1 = mWidth * 0.5f - inset;
+			if (x1 - x0 >= 2.f)
+			{
+				const F32 y0 = 1.f;
+				const F32 y1 = 3.f;
+				const F32 xf = x0 + (x1 - x0) * llclamp(allyn_bar, 0.02f, 1.f);
+				const LLVector3 bl = render_position + x_pixel_vec * x0 + y_pixel_vec * y0;
+				const LLVector3 br = render_position + x_pixel_vec * x1 + y_pixel_vec * y0;
+				const LLVector3 tr = render_position + x_pixel_vec * x1 + y_pixel_vec * y1;
+				const LLVector3 tl = render_position + x_pixel_vec * x0 + y_pixel_vec * y1;
+				const LLVector3 fr = render_position + x_pixel_vec * xf + y_pixel_vec * y0;
+				const LLVector3 ft = render_position + x_pixel_vec * xf + y_pixel_vec * y1;
+				gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
+				gGL.begin(LLRender::TRIANGLES);
+				gGL.color4f(0.10f, 0.10f, 0.14f, 0.85f * alpha_factor);
+				gGL.vertex3fv(bl.mV);
+				gGL.vertex3fv(br.mV);
+				gGL.vertex3fv(tr.mV);
+				gGL.vertex3fv(bl.mV);
+				gGL.vertex3fv(tr.mV);
+				gGL.vertex3fv(tl.mV);
+				gGL.color4f(0.545f, 0.361f, 0.965f, alpha_factor);
+				gGL.vertex3fv(bl.mV);
+				gGL.color4f(0.369f, 0.918f, 0.831f, alpha_factor);
+				gGL.vertex3fv(fr.mV);
+				gGL.vertex3fv(ft.mV);
+				gGL.color4f(0.545f, 0.361f, 0.965f, alpha_factor);
+				gGL.vertex3fv(bl.mV);
+				gGL.color4f(0.369f, 0.918f, 0.831f, alpha_factor);
+				gGL.vertex3fv(ft.mV);
+				gGL.color4f(0.545f, 0.361f, 0.965f, alpha_factor);
+				gGL.vertex3fv(tl.mV);
+				gGL.end();
+				gGL.getTexUnit(0)->enable(LLTexUnit::TT_TEXTURE);
+			}
+		}
+	}
 	if (mLabelSegments.size())
 	{
 		LLUIImagePtr rect_top_image = LLUI::getUIImage("Rounded_Rect_Top");

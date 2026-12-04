@@ -4,6 +4,7 @@
  * $LicenseInfo:firstyear=2007&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2007, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -46,6 +47,11 @@ ATTRIBUTE vec4 diffuse_color;
 #endif
 
 ATTRIBUTE vec2 texcoord0;
+
+#ifndef USE_INDEXED_TEX
+VARYING vec3 vary_allyn_pos;
+VARYING vec3 vary_allyn_nrm;
+#endif
 
 #ifdef HAS_SKIN
 mat4 getObjectSkinnedTransform();
@@ -113,6 +119,8 @@ void main()
 	vary_texcoord0 = (texture_matrix0 * vec4(texcoord0,0,1)).xy;
 #else
 	vary_texcoord0 = texcoord0;
+	vary_allyn_pos = position;
+	vary_allyn_nrm = normal;
 #endif
 	
 	vary_norm = norm;

@@ -40,8 +40,18 @@ VARYING vec2 vary_texcoord0;
 
 void default_lighting() 
 {
-	vec4 color = diffuseLookup(vary_texcoord0.xy) * vertex_color;
-	
+	vec4 color = diffuseLookup(vary_texcoord0.xy);
+	if (allynHere())
+	{
+		if (allyn_src_a < minimum_alpha)
+		{
+			discard;
+		}
+		frag_color = color;
+		return;
+	}
+	color *= vertex_color;
+
 	if (color.a < minimum_alpha)
 	{
 		discard;

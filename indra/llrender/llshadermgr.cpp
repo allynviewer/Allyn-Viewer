@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2005&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -593,6 +594,88 @@ GLhandleARB LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shade
 	}
 	if (texture_index_channels > 0 && type == GL_FRAGMENT_SHADER_ARB)
 	{
+		text[count++] = strdup(
+			"uniform float allyn_time;\n"
+			"uniform int allyn_loading;\n"
+			"VARYING vec3 vary_allyn_pos;\n"
+			"VARYING vec3 vary_allyn_nrm;\n"
+			"float allyn_line;\n"
+			"float allyn_src_a;\n"
+			"vec3 allynGrad(float g)\n"
+			"{\n"
+			"\tvec3 a = vec3(0.369, 0.918, 0.831);\n"
+			"\tvec3 b = vec3(0.506, 0.549, 0.973);\n"
+			"\tvec3 c = vec3(0.545, 0.361, 0.965);\n"
+			"\tfloat u = clamp(g, 0.0, 1.0) * 2.0;\n"
+			"\tif (u < 1.0) return mix(a, b, u);\n"
+			"\treturn mix(b, c, u - 1.0);\n"
+			"}\n"
+			"float allynHash(vec3 p)\n"
+			"{\n"
+			"\treturn fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n"
+			"}\n"
+			"float allynLines(vec3 p, vec3 n, float step)\n"
+			"{\n"
+			"	vec3 fw = max(fwidth(p) / step, vec3(1e-5));\n"
+			"	vec3 q = abs(fract(p / step - 0.5) - 0.5);\n"
+			"	vec3 l = vec3(1.0) - smoothstep(fw * 0.5, fw * 1.5, q);\n"
+			"	vec3 along = vec3(1.0) - smoothstep(vec3(0.75), vec3(0.95), abs(n));\n"
+			"	vec3 dense = vec3(1.0) - smoothstep(vec3(0.12), vec3(0.35), fw);\n"
+			"	vec3 w = l * along * dense;\n"
+			"	return max(w.x, max(w.y, w.z));\n"
+			"}\n"
+			"vec3 allynHolo(vec3 col)\n"
+			"{\n"
+			"	vec3 p = vary_allyn_pos;\n"
+			"	vec3 n = normalize(vary_allyn_nrm + vec3(1e-4));\n"
+			"	float t = allyn_time;\n"
+			"	float h = clamp(p.z * 0.5 + 0.5, 0.0, 1.0);\n"
+			"	vec3 tint = allynGrad(h);\n"
+			"	float lines = max(allynLines(p, n, 0.125), 0.35 * allynLines(p, n, 0.03125));\n"
+			"	allyn_line = lines;\n"
+			"	float shimmer = 0.8 + 0.2 * sin(t * 5.0 + allynHash(floor(p / 0.25)) * 6.2831853);\n"
+			"	float climb = exp(-pow((fract(h - t * 0.45) - 0.5) * 7.0, 2.0));\n"
+			"	float rim = pow(clamp(length(fwidth(n)) * 1.4, 0.0, 1.0), 2.0);\n"
+			"	vec3 body = col * 0.08 + tint * (0.035 + 0.05 * climb);\n"
+			"	return 0.5 * (body + tint * (lines * (1.0 + 1.6 * climb) * shimmer + rim * 0.6));\n"
+			"}\n"
+			"vec4 allynShade(vec4 c)\n"
+			"{\n"
+			"	allyn_src_a = c.a;\n"
+			"	c.rgb = allynHolo(c.rgb);\n"
+			"	float keep = c.a;\n"
+			"	if (keep < 0.004) keep = 1.0;\n"
+			"	c.a = keep * (0.22 + 0.78 * clamp(allyn_line, 0.0, 1.0));\n"
+			"	return c;\n"
+			"}\n"
+			"bool allynBit(int idx)\n"
+			"{\n"
+			"\tint v = allyn_loading;\n"
+			"\tif (idx == 1) v /= 2;\n"
+			"\telse if (idx == 2) v /= 4;\n"
+			"\telse if (idx == 3) v /= 8;\n"
+			"\telse if (idx == 4) v /= 16;\n"
+			"\telse if (idx == 5) v /= 32;\n"
+			"\telse if (idx == 6) v /= 64;\n"
+			"\telse if (idx == 7) v /= 128;\n"
+			"\telse if (idx == 8) v /= 256;\n"
+			"\telse if (idx == 9) v /= 512;\n"
+			"\telse if (idx == 10) v /= 1024;\n"
+			"\telse if (idx == 11) v /= 2048;\n"
+			"\telse if (idx == 12) v /= 4096;\n"
+			"\telse if (idx == 13) v /= 8192;\n"
+			"\telse if (idx == 14) v /= 16384;\n"
+			"\telse if (idx == 15) v /= 32768;\n"
+			"\treturn (v - (v / 2) * 2) != 0;\n"
+			"}\n"
+			"vec4 allynApply(vec4 c)\n"
+			"{\n"
+			"\tif ((allyn_loading - (allyn_loading / 2) * 2) != 0)\n"
+			"\t{\n"
+			"\t\tc = allynShade(c);\n"
+			"\t}\n"
+			"\treturn c;\n"
+			"}\n");
 		text[count++] = strdup("#define HAS_DIFFUSE_LOOKUP 1\n");
 		for (S32 i = 0; i < texture_index_channels; ++i)
 		{
@@ -602,12 +685,19 @@ GLhandleARB LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shade
 		if (texture_index_channels > 1)
 		{
 			text[count++] = strdup("VARYING_FLAT ivec4 vary_texture_index;\n");
+			text[count++] = strdup("bool allynHere()\n{\n\treturn allynBit(vary_texture_index.r);\n}\n");
+		}
+		else
+		{
+			text[count++] = strdup("bool allynHere()\n{\n\treturn (allyn_loading - (allyn_loading / 2) * 2) != 0;\n}\n");
 		}
 		text[count++] = strdup("vec4 diffuseLookup(vec2 texcoord)\n");
 		text[count++] = strdup("{\n");
 		if (texture_index_channels == 1)
 		{
-			text[count++] = strdup("return texture2D(tex0, texcoord);\n");
+			text[count++] = strdup("vec4 allynRet = texture2D(tex0, texcoord);\n");
+			text[count++] = strdup("if ((allyn_loading - (allyn_loading / 2) * 2) != 0) { allynRet = allynShade(allynRet); }\n");
+			text[count++] = strdup("return allynRet;\n");
 			text[count++] = strdup("}\n");
 		}
 		else if (major_version > 1 || minor_version >= 30)
@@ -616,7 +706,7 @@ GLhandleARB LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shade
 			{
 				for (S32 i = 0; i < texture_index_channels; ++i)
 				{
-					std::string if_string = llformat("\t%sif (vary_texture_index.r == %d) { return texture2D(tex%d, texcoord); }\n", i > 0 ? "else " : "", i, i);
+					std::string if_string = llformat("\t%sif (vary_texture_index.r == %d) { vec4 allynRet = texture2D(tex%d, texcoord); if (allynBit(%d)) { allynRet = allynShade(allynRet); } return allynRet; }\n", i > 0 ? "else " : "", i, i, i);
 					text[count++] = strdup(if_string.c_str());
 				}
 				text[count++] = strdup("\treturn vec4(1,0,1,1);\n");
@@ -633,6 +723,7 @@ GLhandleARB LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shade
 					text[count++] = strdup(case_str.c_str());
 				}
 				text[count++] = strdup("\t}\n");
+				text[count++] = strdup("\tif (allynBit(vary_texture_index.r)) { ret = allynShade(ret); }\n");
 				text[count++] = strdup("\treturn ret;\n");
 				text[count++] = strdup("}\n");
 			}

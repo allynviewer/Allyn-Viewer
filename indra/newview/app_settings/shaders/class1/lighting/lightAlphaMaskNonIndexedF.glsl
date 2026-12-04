@@ -40,9 +40,30 @@ vec3 scaleSoftClip(vec3 light);
 VARYING vec4 vertex_color;
 VARYING vec2 vary_texcoord0;
 
+#ifdef ALLYN_POS
+uniform int allyn_loading;
+void allynCapture();
+vec4 allynApply(vec4 c);
+#endif
+
 void default_lighting() 
 {
-	vec4 color = texture2D(diffuseMap,vary_texcoord0.xy) * vertex_color;
+#ifdef ALLYN_POS
+	allynCapture();
+#endif
+	vec4 color = texture2D(diffuseMap,vary_texcoord0.xy);
+#ifdef ALLYN_POS
+	if ((allyn_loading - (allyn_loading / 2) * 2) != 0)
+	{
+		if (color.a < minimum_alpha)
+		{
+			discard;
+		}
+		frag_color = allynApply(color);
+		return;
+	}
+#endif
+	color *= vertex_color;
 
 	if (color.a < minimum_alpha)
 	{
@@ -52,6 +73,10 @@ void default_lighting()
 	color.rgb = atmosLighting(color.rgb);
 
 	color.rgb = scaleSoftClip(color.rgb);
+
+#ifdef ALLYN_POS
+	color = allynApply(color);
+#endif
 
 	frag_color = color;
 }

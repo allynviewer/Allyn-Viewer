@@ -4,6 +4,7 @@
  * $LicenseInfo:firstyear=2007&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2007, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -35,10 +36,14 @@ ATTRIBUTE vec4 weight;
 
 VARYING vec3 vary_normal;
 VARYING vec2 vary_texcoord0;
+VARYING vec3 vary_allyn_pos;
+VARYING vec3 vary_allyn_nrm;
 
 void main()
 {
 	vary_texcoord0 = texcoord0;
+	vary_allyn_pos = vec3(position.x, position.y, position.z - 0.95);
+	vary_allyn_nrm = normal;
 				
 	vec4 pos;
 	vec3 norm;

@@ -75,8 +75,12 @@ vec4 applyWaterFog(vec4 color);
 void shiny_lighting()
 {
 	vec4 color = diffuseLookup(vary_texcoord0.xy);
+	if (allynHere())
+	{
+		frag_color = color;
+		return;
+	}
 	color.rgb *= vertex_color.rgb;
-	
 	vec3 envColor = textureCube(environmentMap, vary_texcoord1.xyz, pbr_shiny_lod()).rgb;
 	color.rgb = mix(color.rgb, envColor.rgb, pbr_shiny_amount(vertex_color.a));
 

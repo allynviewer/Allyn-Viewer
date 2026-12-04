@@ -38,10 +38,14 @@ VARYING vec3 vary_normal;
 VARYING vec3 vary_pos;
 VARYING vec4 vertex_color;
 VARYING vec2 vary_texcoord0;
+VARYING vec3 vary_allyn_pos;
+VARYING vec3 vary_allyn_nrm;
 
 void main()
 {
 	gl_Position = modelview_projection_matrix * vec4(position.xyz, 1.0);
+	vary_allyn_pos = position;
+	vary_allyn_nrm = normal;
 	vary_pos = (modelview_matrix * vec4(position.xyz, 1.0)).xyz;
 	vary_texcoord0 = (texture_matrix0 * vec4(texcoord0, 0.0, 1.0)).xy;
 	vec3 n = normalize(normal_matrix * normal);

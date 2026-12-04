@@ -532,6 +532,7 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, S32 pass)
 				{
 					LLPBRGraphics::bindDraw(current_shader, params.mFace);
 				}
+				allynMarkTextureLoading(params);
 				static LLTrace::BlockTimerStatHandle FTM_RENDER_ALPHA_PUSH("Alpha Push Verts");
 				{
 					LL_RECORD_BLOCK_TIME(FTM_RENDER_ALPHA_PUSH);

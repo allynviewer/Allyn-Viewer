@@ -4,6 +4,7 @@
  * $LicenseInfo:firstyear=2007&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2007, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -37,6 +38,11 @@ VARYING vec3 vary_normal;
 VARYING vec4 vertex_color;
 VARYING vec2 vary_texcoord0;
 
+#ifdef ALLYN_POS
+VARYING vec3 vary_allyn_pos;
+VARYING vec3 vary_allyn_nrm;
+#endif
+
 void passTextureIndex();
 
 void main()
@@ -46,6 +52,10 @@ void main()
 	vary_texcoord0 = (texture_matrix0 * vec4(texcoord0,0,1)).xy;
 	
 	passTextureIndex();
+#ifdef ALLYN_POS
+	vary_allyn_pos = position;
+	vary_allyn_nrm = normal;
+#endif
 	vary_normal = normalize(normal_matrix * normal);
 
 	vertex_color = diffuse_color;

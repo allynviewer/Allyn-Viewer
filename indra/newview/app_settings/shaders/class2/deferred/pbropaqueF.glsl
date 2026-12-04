@@ -244,13 +244,71 @@ vec3 pbr_forward_light(vec3 albedo, vec3 orm, vec3 N, vec3 emissive)
 	return direct + indirect + mirror + emissive;
 }
 
+uniform float allyn_time;
+uniform int allyn_loading;
+VARYING vec3 vary_allyn_pos;
+VARYING vec3 vary_allyn_nrm;
+vec3 allynGrad(float g)
+{
+	vec3 a = vec3(0.369, 0.918, 0.831);
+	vec3 b = vec3(0.506, 0.549, 0.973);
+	vec3 c = vec3(0.545, 0.361, 0.965);
+	float u = clamp(g, 0.0, 1.0) * 2.0;
+	if (u < 1.0)
+	{
+		return mix(a, b, u);
+	}
+	return mix(b, c, u - 1.0);
+}
+float allynHash(vec3 p)
+{
+	return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+float allynLines(vec3 p, vec3 n, float step)
+{
+	vec3 fw = max(fwidth(p) / step, vec3(1e-5));
+	vec3 q = abs(fract(p / step - 0.5) - 0.5);
+	vec3 l = vec3(1.0) - smoothstep(fw * 0.5, fw * 1.5, q);
+	vec3 along = vec3(1.0) - smoothstep(vec3(0.75), vec3(0.95), abs(n));
+	vec3 dense = vec3(1.0) - smoothstep(vec3(0.12), vec3(0.35), fw);
+	vec3 w = l * along * dense;
+	return max(w.x, max(w.y, w.z));
+}
+vec3 allynHolo(vec3 col)
+{
+	vec3 p = vary_allyn_pos;
+	vec3 n = normalize(vary_allyn_nrm + vec3(1e-4));
+	float t = allyn_time;
+	float h = clamp(p.z * 0.5 + 0.5, 0.0, 1.0);
+	vec3 tint = allynGrad(h);
+	float lines = max(allynLines(p, n, 0.125), 0.35 * allynLines(p, n, 0.03125));
+	float shimmer = 0.8 + 0.2 * sin(t * 5.0 + allynHash(floor(p / 0.25)) * 6.2831853);
+	float climb = exp(-pow((fract(h - t * 0.45) - 0.5) * 7.0, 2.0));
+	float rim = pow(clamp(length(fwidth(n)) * 1.4, 0.0, 1.0), 2.0);
+	vec3 body = col * 0.08 + tint * (0.035 + 0.05 * climb);
+	return 0.5 * (body + tint * (lines * (1.0 + 1.6 * climb) * shimmer + rim * 0.6));
+}
+vec4 allynShade(vec4 c)
+{
+	c.rgb = allynHolo(c.rgb);
+	return c;
+}
+vec4 allynApply(vec4 c)
+{
+	if ((allyn_loading - (allyn_loading / 2) * 2) != 0)
+	{
+		c = allynShade(c);
+	}
+	return c;
+}
+
 void main()
 {
 	vec2 uv_b = pbr_map_uv(vary_texcoord0, pbr_uv_scale_b, pbr_uv_off_b, pbr_uv_rot_b);
 	vec2 uv_n = pbr_map_uv(vary_texcoord0, pbr_uv_scale_n, pbr_uv_off_n, pbr_uv_rot_n);
 	vec2 uv_m = pbr_map_uv(vary_texcoord0, pbr_uv_scale_m, pbr_uv_off_m, pbr_uv_rot_m);
 	vec2 uv_e = pbr_map_uv(vary_texcoord0, pbr_uv_scale_e, pbr_uv_off_e, pbr_uv_rot_e);
-	vec4 base = texture2D(diffuseMap, uv_b);
+	vec4 base = allynApply(texture2D(diffuseMap, uv_b));
 	vec3 albedo = srgb_to_linear(base.rgb) * vertex_color.rgb;
 	float alpha = base.a * vertex_color.a;
 	if (pbr_alpha_mode > 1.5 && alpha < minimum_alpha)
@@ -271,6 +329,10 @@ void main()
 		N = -N;
 	}
 	vec3 emissive = srgb_to_linear(texture2D(emissiveMap, uv_e).rgb) * pbr_emit_factor;
+	if ((allyn_loading - (allyn_loading / 2) * 2) != 0)
+	{
+		emissive = max(emissive, srgb_to_linear(base.rgb));
+	}
 	if (pbr_output_mode < 0.5 && pbr_hdr < 0.5 && pbr_is_hud < 0.5)
 	{
 		emissive = vec3(0.0);

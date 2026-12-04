@@ -4,6 +4,7 @@
  * $LicenseInfo:firstyear=2007&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2007, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -24,11 +25,17 @@
  */
 
 ATTRIBUTE ivec4 texture_index;
+ATTRIBUTE vec3 position;
+ATTRIBUTE vec3 normal;
 
 VARYING_FLAT ivec4 vary_texture_index;
+VARYING vec3 vary_allyn_pos;
+VARYING vec3 vary_allyn_nrm;
 
 void passTextureIndex()
 {
 	vary_texture_index = texture_index;
+	vary_allyn_pos = position;
+	vary_allyn_nrm = normal;
 }
 

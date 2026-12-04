@@ -331,6 +331,8 @@ bool LLTextureCacheRemoteWorker::doRead()
  			LL_WARNS() << "Error reading file from local cache: " << local_filename
  					<< " Bytes: " << mDataSize << " Offset: " << mOffset
  					<< " / " << mDataSize << LL_ENDL;
+			LLTextureCache::sReadErrors += 1;
+			LL_INFOS("AllynLoad") << "cache leitura " << mID << " arquivo=" << local_filename << " #" << LLTextureCache::sReadErrors << LL_ENDL;
 			mDataSize = 0;
 			FREE_MEM(LLImageBase::getPrivatePool(), mReadData);
 			mReadData = NULL;
@@ -371,6 +373,8 @@ bool LLTextureCacheRemoteWorker::doRead()
 			LL_WARNS() << "LLTextureCacheWorker: "  << mID
 					<< " incorrect number of bytes read from header: " << bytes_read
 					<< " / " << size << LL_ENDL;
+			LLTextureCache::sReadErrors += 1;
+			LL_INFOS("AllynLoad") << "cache leitura " << mID << " cabecalho #" << LLTextureCache::sReadErrors << LL_ENDL;
 			FREE_MEM(LLImageBase::getPrivatePool(), mReadData);
 			mReadData = NULL;
 			mDataSize = -1;
@@ -421,6 +425,8 @@ bool LLTextureCacheRemoteWorker::doRead()
 				LL_DEBUGS("TextureCache") << "LLTextureCacheWorker: "  << mID
 						<< " incorrect number of bytes read from body: " << bytes_read
 						<< " / " << file_size << LL_ENDL;
+				LLTextureCache::sReadErrors += 1;
+				LL_INFOS("AllynLoad") << "cache leitura " << mID << " corpo lidos=" << bytes_read << " de=" << file_size << " #" << LLTextureCache::sReadErrors << LL_ENDL;
 				FREE_MEM(LLImageBase::getPrivatePool(), mReadData);
 				mReadData = NULL;
 				mDataSize = -1;
@@ -430,6 +436,8 @@ bool LLTextureCacheRemoteWorker::doRead()
 		else
 		{
 			mDataSize = llmax(TEXTURE_CACHE_ENTRY_SIZE - mOffset, 0);
+			LLTextureCache::sReadErrors += 1;
+			LL_INFOS("AllynLoad") << "cache leitura " << mID << " sem_corpo #" << LLTextureCache::sReadErrors << LL_ENDL;
 			LL_DEBUGS() << "No body file for: " << filename << LL_ENDL;
 		}
 		done = true;
@@ -501,6 +509,8 @@ bool LLTextureCacheRemoteWorker::doWrite()
 		{
 			LL_WARNS() << "LLTextureCacheWorker: "  << mID
 					<< " Unable to write header entry!" << LL_ENDL;
+			LLTextureCache::sWriteErrors += 1;
+			LL_INFOS("AllynLoad") << "cache gravacao " << mID << " cabecalho #" << LLTextureCache::sWriteErrors << LL_ENDL;
 			mDataSize = -1;
 			done = true;
 		}
@@ -527,6 +537,8 @@ bool LLTextureCacheRemoteWorker::doWrite()
 				LL_WARNS() << "LLTextureCacheWorker: "  << mID
 						<< " incorrect number of bytes written to body: " << bytes_written
 						<< " / " << file_size << LL_ENDL;
+				LLTextureCache::sWriteErrors += 1;
+				LL_INFOS("AllynLoad") << "cache gravacao " << mID << " corpo escritos=" << bytes_written << " de=" << file_size << " #" << LLTextureCache::sWriteErrors << LL_ENDL;
 				mDataSize = -1;
 				done = true;
 			}
@@ -717,6 +729,11 @@ BOOL LLTextureCache::isInLocal(const LLUUID& id)
 const S32 MAX_REASONABLE_FILE_SIZE = 512*1024*1024;
 F32 LLTextureCache::sHeaderCacheVersion = 1.8f;
 U32 LLTextureCache::sCacheMaxEntries = MAX_REASONABLE_FILE_SIZE / TEXTURE_CACHE_ENTRY_SIZE;
+U32 LLTextureCache::sReadErrors = 0;
+U32 LLTextureCache::sWriteErrors = 0;
+U32 LLTextureCache::sFastHits = 0;
+U32 LLTextureCache::sFastMisses = 0;
+U32 LLTextureCache::sFastBad = 0;
 S64 LLTextureCache::sCacheMaxTexturesSize = 0;
 const char* entries_filename = "texture.entries";
 const char* cache_filename = "texture.cache";

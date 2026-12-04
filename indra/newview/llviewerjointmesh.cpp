@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2001&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -41,6 +42,7 @@
 #include "llviewercontrol.h"
 #include "llviewertexturelist.h"
 #include "llviewerjointmesh.h"
+#include "lldrawpool.h"
 #include "llvoavatar.h"
 #include "llsky.h"
 #include "pipeline.h"
@@ -176,6 +178,8 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, BOOL first_pass, BOOL is_dummy)
 	LLGLSSpecular specular(LLColor4(1.f,1.f,1.f,1.f), (mFace->getPool()->getVertexShaderLevel() > 0 || LLGLSLShader::sNoFixedFunction) ? 0.f : mShiny);
 	llassert( !(mTexture.notNull() && mLayerSet) );
 	LLViewerTexLayerSet *layerset = dynamic_cast<LLViewerTexLayerSet*>(mLayerSet);
+	LLViewerTexture* allyn_tex = NULL;
+	bool allyn_force = false;
 	if (mTestImageName)
 	{
 		gGL.getTexUnit(diffuse_channel)->bindManual(LLTexUnit::TT_TEXTURE, mTestImageName);
@@ -193,7 +197,8 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, BOOL first_pass, BOOL is_dummy)
 	{
 		if(	layerset->hasComposite() )
 		{
-			gGL.getTexUnit(diffuse_channel)->bind(layerset->getViewerComposite());
+			allyn_tex = layerset->getViewerComposite();
+			gGL.getTexUnit(diffuse_channel)->bind(allyn_tex);
 		}
 		else
 		{
@@ -203,17 +208,27 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, BOOL first_pass, BOOL is_dummy)
 				LL_WARNS() << "Layerset without composite" << LL_ENDL;
 			}
 			gGL.getTexUnit(diffuse_channel)->bind(LLViewerTextureManager::getFetchedTexture(IMG_DEFAULT));
+			allyn_force = true;
 		}
 	}
 	else
 	if ( !is_dummy && mTexture.notNull() )
 	{
+		allyn_tex = dynamic_cast<LLViewerTexture*>(mTexture.get());
 		gGL.getTexUnit(diffuse_channel)->bind(mTexture);
 	}
 	else
 	{
 		gGL.getTexUnit(diffuse_channel)->bind(LLViewerTextureManager::getFetchedTexture(IMG_DEFAULT));
+		allyn_force = true;
 	}
+	bool allyn_hold = false;
+	if (mFace && mFace->getViewerObject() && mFace->getViewerObject()->isAvatar())
+	{
+		allyn_hold = allynAvatarHoldsLoad((LLVOAvatar*)mFace->getViewerObject());
+	}
+	const bool allyn_on = allyn_force || allyn_hold || allynImagePending(allyn_tex, mFace);
+	allynMarkTextureLoading(allyn_tex, allyn_on);
 	U32 mask = sRenderMask;
 	U32 start = mMesh->mFaceVertexOffset;
 	U32 end = start + mMesh->mFaceVertexCount - 1;
@@ -235,14 +250,32 @@ U32 LLViewerJointMesh::drawShape( F32 pixelArea, BOOL first_pass, BOOL is_dummy)
 			}
 		}
 		buff->setBuffer(mask);
-		buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
+		if (allyn_on)
+		{
+			LLGLEnable<GL_BLEND> allyn_blend;
+			gGL.setSceneBlendType(LLRender::BT_ALPHA);
+			buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
+		}
+		else
+		{
+			buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
+		}
 	}
 	else
 	{
 		gGL.pushMatrix();
 		gGL.multMatrix(getWorldMatrix());
 		buff->setBuffer(mask);
-		buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
+		if (allyn_on)
+		{
+			LLGLEnable<GL_BLEND> allyn_blend;
+			gGL.setSceneBlendType(LLRender::BT_ALPHA);
+			buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
+		}
+		else
+		{
+			buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
+		}
 		gGL.popMatrix();
 	}
 	gPipeline.addTrianglesDrawn(count);

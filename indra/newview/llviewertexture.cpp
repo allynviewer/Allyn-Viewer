@@ -1080,6 +1080,7 @@ void LLViewerFetchedTexture::loadFromFastCache()
 	LLPointer<LLImageRaw> cached = LLAppViewer::getTextureCache()->readFromFastCache(getID(), discard);
 	if (cached.isNull())
 	{
+		LLTextureCache::sFastMisses += 1;
 		return;
 	}
 	mRawImage = cached;
@@ -1089,11 +1090,18 @@ void LLViewerFetchedTexture::loadFromFastCache()
 	setTexelsPerImage();
 	if (mFullWidth > MAX_IMAGE_SIZE || mFullHeight > MAX_IMAGE_SIZE)
 	{
+		LLTextureCache::sFastBad += 1;
+		U32 n = LLTextureCache::sFastBad;
+		if (n <= 20 || (n % 50) == 0)
+		{
+			LL_INFOS("AllynLoad") << "cache rapido " << getID() << " grande #" << n << LL_ENDL;
+		}
 		destroyRawImage();
 		setIsMissingAsset();
 		mRawDiscardLevel = INVALID_DISCARD_LEVEL;
 		return;
 	}
+	LLTextureCache::sFastHits += 1;
 	mRequestedDiscardLevel = mDesiredDiscardLevel + 1;
 	mIsRawImageValid = TRUE;
 	addToCreateTexture();
@@ -1671,7 +1679,11 @@ bool LLViewerFetchedTexture::updateFetch()
 	if (mIsMissingAsset)
 	{
 		llassert(!mHasFetcher);
-		return false;
+		if (mLastPacketTimer.getElapsedTimeF32() < 600.f)
+		{
+			return false;
+		}
+		setIsMissingAsset(FALSE);
 	}
 	if (!mLoadedCallbackList.empty() && mRawImage.notNull())
 	{
@@ -1968,10 +1980,10 @@ void LLViewerFetchedTexture::setIsMissingAsset(BOOL is_missing)
 			LLAppViewer::getTextureFetch()->deleteRequest(getID(), true);
 			mHasFetcher = FALSE;
 			mIsFetching = FALSE;
-			mLastPacketTimer.reset();
 			mFetchState = 0;
 			mFetchPriority = 0;
 		}
+		mLastPacketTimer.reset();
 	}
 	else
 	{
