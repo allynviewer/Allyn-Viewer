@@ -172,6 +172,7 @@ private:
 	S32 mDecodeSlots;
 	LLAtomicS32 mDecodesInFlight;
 	LLAtomicS32 mFirstShowWaiting;
+	LLAtomicS32 mFirstCompleteWaiting;
 	LLAtomicS32 mWearFirstWaiting;
 	LLAtomicU32 mWearFirstCount;
 	LLAtomicU32 mWearFirstMsSum;
@@ -190,11 +191,17 @@ private:
 	LLAtomicU32 mWakeDecodeSelf;
 	LLAtomicU32 mWakeDecodeWear;
 	LLAtomicU32 mWakeDecodeWorld;
+	LLAtomicU32 mFirstCompleteStarted;
+	LLAtomicU32 mFirstCompleteDecoded;
 	LLAtomicU32 mRefineStarted;
 	LLAtomicU32 mRefineDecoded;
 	LLAtomicU32 mRefineFull;
 	LLAtomicU32 mRefineWhileFirst;
+	LLAtomicU32 mRefineWhileComplete;
+	LLAtomicU32 mRefineWearWhileWorldFirst;
 	LLAtomicU32 mRefineYield;
+	LLAtomicU32 mRefineStarveSkip;
+	LLAtomicU32 mStarvationPromote;
 	LLAtomicU32 mSameLevelSkip;
 	LLAtomicU32 mSameLevelDecode;
 	LLAtomicU32 mViewerAccept;
