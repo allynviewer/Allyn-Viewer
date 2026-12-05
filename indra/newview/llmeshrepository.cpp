@@ -798,7 +798,10 @@ void LLMeshRepoThread::run()
 				mMutex->unlock();
 			}
 			runQueue(mHeaderReqQ, count, sActiveHeaderRequests);
-			issueSkins(count, mLODReqQ.empty() ? 4 : 1);
+			{
+				U32 skin_count = 0;
+				issueSkins(skin_count, mLODReqQ.empty() ? 4 : 2);
+			}
 			if (mMutex)
 			{
 				mMutex->lock();
@@ -1000,8 +1003,28 @@ bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
 				return false;
 			LLMeshRepository::sHTTPRequestCount++;
 			LLMeshRepository::sSkinSent++;
+			return true;
 		}
+		mSkinInfoQMutex->lock();
+		mSkinUnavailableQ.push(mesh_id);
+		mSkinInfoQMutex->unlock();
+		LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+			<< " event=skin_fetch_no_url"
+			<< " state_before=pending state_after=failed"
+			<< LL_ENDL;
+		return true;
 	}
+	mSkinInfoQMutex->lock();
+	mSkinUnavailableQ.push(mesh_id);
+	mSkinInfoQMutex->unlock();
+	LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id
+		<< " event=skin_fetch_no_block"
+		<< " header_size=" << info.mHeaderSize
+		<< " version=" << info.mVersion
+		<< " offset=" << info.mOffset
+		<< " size=" << info.mSize
+		<< " state_before=pending state_after=failed"
+		<< LL_ENDL;
 	return true;
 }
 bool LLMeshRepoThread::fetchMeshDecomposition(const LLUUID& mesh_id)
@@ -2534,7 +2557,17 @@ void LLMeshRepository::notifyLoadedMeshes()
 			LLNotificationsUtil::add("MeshUploadError", mUploadErrorQ.front());
 			mUploadErrorQ.pop();
 		}
-		S32 push_count = LLMeshRepoThread::sMaxConcurrentRequests-(LLMeshRepoThread::sActiveHeaderRequests+LLMeshRepoThread::sActiveLODRequests);
+		S32 queued = (S32)mThread->mHeaderReqQ.size() + (S32)mThread->mLODReqQ.size();
+		S32 desired = (S32)LLMeshRepoThread::sMaxConcurrentRequests * 2;
+		S32 push_count = desired - queued;
+		if (push_count < 0)
+		{
+			push_count = 0;
+		}
+		if (push_count > 64)
+		{
+			push_count = 64;
+		}
 		push_count = llmin(push_count, (S32)mPendingRequests.size());
 		boost::unordered_map<LLUUID, F32> score_map;
 		const F32 AVATAR_LOD_RADIUS = 2.2f;
@@ -2692,13 +2725,15 @@ void LLMeshRepository::notifySkinInfoReceived(LLMeshSkinInfo& info)
 	{
 		LLMutexLock lock(mMeshMutex);
 		U32 attempt = ++mSkinTraceRequests[info.mMeshID];
+		const bool was_failed = mUnavailableSkins.count(info.mMeshID) != 0 || mSkinTraceFailedSeen.count(info.mMeshID) != 0;
 		LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << info.mMeshID
 			<< " event=notifySkinInfoReceived"
-			<< " state_before=" << (mUnavailableSkins.count(info.mMeshID) ? "failed" : "pending")
+			<< " state_before=" << (was_failed ? "failed" : "pending")
 			<< " state_after=loaded"
 			<< " attempt=" << attempt
 			<< LL_ENDL;
 		mUnavailableSkins.erase(info.mMeshID);
+		mSkinTraceFailedSeen.erase(info.mMeshID);
 		mSkinTraceUnavailableReported.erase(info.mMeshID);
 	}
 	bool any_live = false;
@@ -2891,7 +2926,7 @@ const LLMeshSkinInfo* LLMeshRepository::getSkinInfo(const LLUUID& mesh_id, const
 		if (iter != mSkinMap.cend())
 		{
 			LLMutexLock lock(mMeshMutex);
-			if (mSkinTraceFailedSeen.count(mesh_id))
+			if (mSkinTraceFailedSeen.erase(mesh_id))
 			{
 				U32 attempt = ++mSkinTraceRequests[mesh_id];
 				LL_INFOS("SkinTrace") << "[SKIN_TRACE] mesh_id=" << mesh_id

@@ -64,7 +64,7 @@ public:
 	void shutDownImageDecodeThread() ;
 	bool createRequest(FTType f_type, const std::string& url, const LLUUID& id, const LLHost& host, F32 priority,
 					   S32 w, S32 h, S32 c, S32 discard, bool needs_aux, bool can_use_http, F32 screen_px = 0.f,
-					   bool first_show = false, bool urgent = false, bool interface_image = false);
+					   bool first_show = false, bool urgent = false, bool interface_image = false, bool avatar_wear = false);
 	void deleteRequest(const LLUUID& id, bool cancel);
 	void deleteAllRequests();
 	bool getRequestFinished(const LLUUID& id, S32& discard_level,
@@ -180,6 +180,9 @@ private:
 	LLAtomicU32 mBakeMeshYield;
 	LLAtomicU32 mWakeHttp;
 	LLAtomicU32 mWakeDecode;
+	LLAtomicU32 mWakeDecodeSelf;
+	LLAtomicU32 mWakeDecodeWear;
+	LLAtomicU32 mWakeDecodeWorld;
 	LLAtomicU32 mRefineStarted;
 	LLAtomicU32 mRefineDecoded;
 	LLAtomicU32 mRefineFull;

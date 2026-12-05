@@ -54,6 +54,7 @@
 #include "llglslshader.h"
 #include "llviewertexture.h"
 #include "llappviewer.h"
+#include "llmeshrepository.h"
 S32 LLDrawPool::sNumDrawPools = 0;
 LLDrawPool *LLDrawPool::createPool(const U32 type, LLViewerTexture *tex0)
 {
@@ -479,12 +480,350 @@ struct AllynLoadState
 	bool shown_once;
 	bool hold;
 	bool reported;
+	bool rehold_block_logged;
+	bool body_logged;
+	F32 revealed_at;
 	F32 bar;
 	S32 worn_seen;
 	F32 worn_changed;
 	bool valid;
 };
 static std::map<LLUUID, AllynLoadState> sAllynLoad;
+struct AttachTraceState
+{
+	std::string stage;
+	std::string geom;
+	std::string skin;
+	S32 faces_pending;
+	S32 faces_decoding;
+	S32 faces_ready;
+	S32 lod;
+	bool hold;
+	bool shown_once;
+	F32 stage_enter;
+	F32 first_seen;
+	bool valid;
+};
+static std::map<LLUUID, AttachTraceState> sAttachTrace;
+static std::string attachTraceSkinState(const LLUUID& mesh_id)
+{
+	if (mesh_id.isNull())
+	{
+		return "none";
+	}
+	if (gMeshRepo.mSkinMap.find(mesh_id) != gMeshRepo.mSkinMap.end())
+	{
+		return "loaded";
+	}
+	LLMutexLock lock(gMeshRepo.mMeshMutex);
+	if (gMeshRepo.mUnavailableSkins.count(mesh_id))
+	{
+		return "failed";
+	}
+	if (gMeshRepo.mLoadingSkins.count(mesh_id))
+	{
+		return "loading";
+	}
+	return "none";
+}
+static bool attachTraceMeshQueued(const LLVolumeParams& params)
+{
+	LLMutexLock lock(gMeshRepo.mMeshMutex);
+	for (S32 detail = 0; detail < 4; ++detail)
+	{
+		LLMeshRepository::mesh_load_map::iterator it = gMeshRepo.mLoadingMeshes[detail].find(params);
+		if (it != gMeshRepo.mLoadingMeshes[detail].end() && !it->second.empty())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+static void attachTraceOne(LLVOAvatar* av, LLViewerObject* obj, bool hold, bool shown_once, F32 waited, bool pending_attach)
+{
+	if (!av || !obj || obj->isDead() || obj->isHUDAttachment())
+	{
+		return;
+	}
+	LLVOVolume* vol = dynamic_cast<LLVOVolume*>(obj);
+	const LLUUID& avatar_id = av->getID();
+	const LLUUID& object_id = obj->getID();
+	LLUUID mesh_id;
+	std::string geom = "none";
+	std::string skin = "none";
+	S32 lod = -1;
+	S32 faces_pending = 0;
+	S32 faces_decoding = 0;
+	S32 faces_ready = 0;
+	S32 face_total = 0;
+	bool is_mesh = false;
+	if (pending_attach)
+	{
+		geom = "pending_attach";
+	}
+	else if (vol && vol->isMesh())
+	{
+		is_mesh = true;
+		LLVolume* volume = vol->getVolume();
+		lod = vol->getLOD();
+		if (volume)
+		{
+			mesh_id = volume->getParams().getSculptID();
+			if (volume->isMeshAssetLoaded() && volume->getNumVolumeFaces() > 0)
+			{
+				geom = "loaded";
+			}
+			else if (attachTraceMeshQueued(volume->getParams()))
+			{
+				geom = "loading";
+			}
+			else
+			{
+				geom = "waiting";
+			}
+		}
+		skin = attachTraceSkinState(mesh_id);
+	}
+	else
+	{
+		geom = "non_mesh";
+	}
+	if (!pending_attach)
+	{
+		const S32 faces = llmin((S32)obj->getNumFaces(), (S32)obj->getNumTEs());
+		for (S32 i = 0; i < faces; ++i)
+		{
+			++face_total;
+			LLViewerTexture* face_tex = obj->getTEImage((U8)i);
+			const LLTextureEntry* te = obj->getTE((U8)i);
+			if (allynImagePendingCore(face_tex, te, obj))
+			{
+				++faces_pending;
+				if (allynTextureLoading(face_tex))
+				{
+					++faces_decoding;
+				}
+			}
+			else
+			{
+				++faces_ready;
+			}
+		}
+	}
+	std::string stage;
+	if (pending_attach)
+	{
+		stage = "pending_attach";
+	}
+	else if (!is_mesh)
+	{
+		stage = "non_mesh";
+	}
+	else if (geom != "loaded")
+	{
+		stage = "geometry";
+	}
+	else if (skin == "loading" || skin == "none")
+	{
+		stage = "skin";
+	}
+	else if (skin == "failed")
+	{
+		stage = "skin_failed";
+	}
+	else if (faces_pending > 0)
+	{
+		stage = faces_decoding > 0 ? "texture_decode" : "textures";
+	}
+	else
+	{
+		stage = "ready";
+	}
+	AttachTraceState& tr = sAttachTrace[object_id];
+	const bool first = !tr.valid;
+	if (first)
+	{
+		tr.first_seen = gFrameTimeSeconds;
+		tr.stage_enter = gFrameTimeSeconds;
+		tr.valid = true;
+	}
+	const bool changed = first
+		|| tr.stage != stage
+		|| tr.geom != geom
+		|| tr.skin != skin
+		|| tr.faces_pending != faces_pending
+		|| tr.faces_decoding != faces_decoding
+		|| tr.lod != lod
+		|| tr.hold != hold
+		|| tr.shown_once != shown_once;
+	if (changed)
+	{
+		const F32 dwell = gFrameTimeSeconds - tr.stage_enter;
+		LL_INFOS("AttachTrace") << "[ATTACH_TRACE]"
+			<< " avatar_id=" << avatar_id
+			<< " object_id=" << object_id
+			<< " mesh_id=" << mesh_id
+			<< " event=" << (first ? "attach_seen" : "attach_state")
+			<< " stage=" << stage
+			<< " stage_before=" << (first ? "none" : tr.stage)
+			<< " dwell_sec=" << dwell
+			<< " waited=" << waited
+			<< " geom=" << geom
+			<< " skin=" << skin
+			<< " lod=" << lod
+			<< " faces_pending=" << faces_pending
+			<< " faces_decoding=" << faces_decoding
+			<< " faces_ready=" << faces_ready
+			<< " faces_total=" << face_total
+			<< " hold=" << (hold ? 1 : 0)
+			<< " shown_once=" << (shown_once ? 1 : 0)
+			<< LL_ENDL;
+		if (!first && tr.stage != stage)
+		{
+			tr.stage_enter = gFrameTimeSeconds;
+		}
+		tr.stage = stage;
+		tr.geom = geom;
+		tr.skin = skin;
+		tr.faces_pending = faces_pending;
+		tr.faces_decoding = faces_decoding;
+		tr.faces_ready = faces_ready;
+		tr.lod = lod;
+		tr.hold = hold;
+		tr.shown_once = shown_once;
+	}
+	if (!pending_attach)
+	{
+		for (LLViewerObject::child_list_t::const_iterator it = obj->getChildren().begin(); it != obj->getChildren().end(); ++it)
+		{
+			attachTraceOne(av, it->get(), hold, shown_once, waited, false);
+		}
+	}
+}
+static void attachTraceAvatar(LLVOAvatar* av, AllynLoadState& st, bool hold, bool shown_once)
+{
+	if (!av)
+	{
+		return;
+	}
+	const F32 waited = gFrameTimeSeconds - st.first_seen;
+	S32 mesh_wait = 0;
+	S32 faces_pending = 0;
+	S32 worn_mesh = 0;
+	S32 worn_ready = 0;
+	S32 worn_geom = 0;
+	S32 worn_skin = 0;
+	for (U32 i = 0; i < av->mAttachedObjectsVector.size(); ++i)
+	{
+		LLViewerObject* worn_obj = av->mAttachedObjectsVector[i].first;
+		if (!worn_obj || worn_obj->isDead() || worn_obj->isHUDAttachment())
+		{
+			continue;
+		}
+		attachTraceOne(av, worn_obj, hold, shown_once, waited, false);
+		LLVOVolume* vol = dynamic_cast<LLVOVolume*>(worn_obj);
+		if (vol && vol->isMesh())
+		{
+			++worn_mesh;
+			LLVolume* volume = vol->getVolume();
+			const bool geom_ok = volume && volume->isMeshAssetLoaded() && volume->getNumVolumeFaces() > 0;
+			if (!geom_ok)
+			{
+				++mesh_wait;
+			}
+			else
+			{
+				++worn_geom;
+				const std::string skin = attachTraceSkinState(volume->getParams().getSculptID());
+				if (skin == "loaded")
+				{
+					++worn_skin;
+				}
+			}
+			const S32 faces = llmin((S32)worn_obj->getNumFaces(), (S32)worn_obj->getNumTEs());
+			for (S32 f = 0; f < faces; ++f)
+			{
+				if (allynImagePendingCore(worn_obj->getTEImage((U8)f), worn_obj->getTE((U8)f), worn_obj))
+				{
+					++faces_pending;
+				}
+			}
+			if (geom_ok && attachTraceSkinState(volume->getParams().getSculptID()) == "loaded")
+			{
+				bool tex_ok = true;
+				for (S32 f = 0; f < faces; ++f)
+				{
+					if (allynImagePendingCore(worn_obj->getTEImage((U8)f), worn_obj->getTE((U8)f), worn_obj))
+					{
+						tex_ok = false;
+						break;
+					}
+				}
+				if (tex_ok)
+				{
+					++worn_ready;
+				}
+			}
+		}
+	}
+	const S32 pending = (S32)av->mPendingAttachment.size();
+	for (S32 i = 0; i < pending; ++i)
+	{
+		attachTraceOne(av, av->mPendingAttachment[i], hold, shown_once, waited, true);
+	}
+	const bool body_cloud = av->getIsCloud();
+	const bool body_full = av->isFullyLoaded();
+	if (!st.body_logged || shown_once != st.shown_once || hold != st.hold)
+	{
+		LL_INFOS("AttachTrace") << "[ATTACH_TRACE]"
+			<< " avatar_id=" << av->getID()
+			<< " object_id=" << LLUUID::null
+			<< " mesh_id=" << LLUUID::null
+			<< " event=body_compare"
+			<< " body_cloud=" << (body_cloud ? 1 : 0)
+			<< " body_fully_loaded=" << (body_full ? 1 : 0)
+			<< " waited=" << waited
+			<< " worn_mesh=" << worn_mesh
+			<< " worn_geom=" << worn_geom
+			<< " worn_skin=" << worn_skin
+			<< " worn_ready=" << worn_ready
+			<< " mesh_wait=" << mesh_wait
+			<< " faces_pending=" << faces_pending
+			<< " pending_attach=" << pending
+			<< " hold=" << (hold ? 1 : 0)
+			<< " shown_once=" << (shown_once ? 1 : 0)
+			<< LL_ENDL;
+		st.body_logged = true;
+	}
+	const bool needs_hold = mesh_wait > 0 || pending > 0 || faces_pending > 0 || worn_skin < worn_geom;
+	if (shown_once && needs_hold)
+	{
+		if (!st.rehold_block_logged)
+		{
+			LL_INFOS("AttachTrace") << "[ATTACH_TRACE]"
+				<< " avatar_id=" << av->getID()
+				<< " object_id=" << LLUUID::null
+				<< " mesh_id=" << LLUUID::null
+				<< " event=shown_once_blocks_rehold"
+				<< " waited=" << waited
+				<< " worn_mesh=" << worn_mesh
+				<< " worn_geom=" << worn_geom
+				<< " worn_skin=" << worn_skin
+				<< " worn_ready=" << worn_ready
+				<< " mesh_wait=" << mesh_wait
+				<< " faces_pending=" << faces_pending
+				<< " pending_attach=" << pending
+				<< " hold=" << (hold ? 1 : 0)
+				<< " shown_once=1"
+				<< LL_ENDL;
+			st.rehold_block_logged = true;
+		}
+	}
+	else
+	{
+		st.rehold_block_logged = false;
+	}
+}
 static void allynHurry(LLViewerTexture* img, LLVOAvatar* av)
 {
 	if (!img || img->isMissingAsset())
@@ -623,7 +962,7 @@ static void allynCountWorn(LLVOAvatar* av, LLViewerObject* obj, F32& done, F32& 
 	{
 		done += 2.f;
 	}
-	const S32 faces = llmin(obj->getNumFaces(), obj->getNumTEs());
+	const S32 faces = llmin((S32)obj->getNumFaces(), (S32)obj->getNumTEs());
 	for (S32 i = 0; i < faces; ++i)
 	{
 		total += 1.f;
@@ -662,6 +1001,9 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 		st.shown_once = false;
 		st.hold = false;
 		st.reported = false;
+		st.rehold_block_logged = false;
+		st.body_logged = false;
+		st.revealed_at = -1.f;
 		st.bar = -1.f;
 		st.worn_seen = -1;
 		st.worn_changed = st.first_seen;
@@ -675,8 +1017,62 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 	st.frame = frame;
 	if (st.shown_once)
 	{
-		st.hold = false;
-		st.bar = -1.f;
+		S32 re_mesh_wait = 0;
+		S32 re_face_pending = 0;
+		S32 re_worn = 0;
+		for (U32 i = 0; i < av->mAttachedObjectsVector.size(); ++i)
+		{
+			LLViewerObject* worn_obj = av->mAttachedObjectsVector[i].first;
+			if (!worn_obj || worn_obj->isDead() || worn_obj->isHUDAttachment())
+			{
+				continue;
+			}
+			++re_worn;
+			LLVOVolume* vol = dynamic_cast<LLVOVolume*>(worn_obj);
+			if (vol && vol->isMesh())
+			{
+				LLVolume* volume = vol->getVolume();
+				if (!(volume && volume->isMeshAssetLoaded() && volume->getNumVolumeFaces() > 0))
+				{
+					++re_mesh_wait;
+				}
+			}
+			const S32 faces = llmin((S32)worn_obj->getNumFaces(), (S32)worn_obj->getNumTEs());
+			for (S32 f = 0; f < faces; ++f)
+			{
+				if (allynImagePendingCore(worn_obj->getTEImage((U8)f), worn_obj->getTE((U8)f), worn_obj))
+				{
+					++re_face_pending;
+				}
+			}
+		}
+		const S32 re_pending = (S32)av->mPendingAttachment.size();
+		const F32 re_waited = gFrameTimeSeconds - st.first_seen;
+		const F32 since_reveal = st.revealed_at < 0.f ? 0.f : (gFrameTimeSeconds - st.revealed_at);
+		const bool incomplete = re_mesh_wait > 0 || re_pending > 0 || re_face_pending > 0;
+		const bool can_rehold = incomplete && re_waited < 90.f && since_reveal >= 1.f;
+		if (!can_rehold)
+		{
+			attachTraceAvatar(av, st, false, true);
+			st.hold = false;
+			st.bar = -1.f;
+			return;
+		}
+		LL_INFOS("AllynLoad") << av->getFullname()
+			<< " rehold waited=" << re_waited
+			<< " malha=" << re_mesh_wait
+			<< " faces_pend=" << re_face_pending
+			<< " worn=" << re_worn
+			<< " pending=" << re_pending
+			<< LL_ENDL;
+		st.shown_once = false;
+		st.reported = false;
+		st.rehold_block_logged = false;
+		st.revealed_at = -1.f;
+		st.loading_at = gFrameTimeSeconds;
+		st.hold = true;
+		st.bar = st.shown > 0.f ? st.shown : 0.1f;
+		attachTraceAvatar(av, st, true, false);
 		return;
 	}
 	F32 done = 0.f;
@@ -743,14 +1139,14 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 	const bool geom = mesh_wait == 0 && pending == 0;
 	const bool parts_ready = appearance && bakes_ready && geom;
 	const bool worn_stable = (now - st.worn_changed) >= 1.f;
-	const bool listless = !av->isSelf() && worn == 0 && pending == 0 && appearance && waited < 5.f;
-	const bool complete = parts_ready && worn_stable && !listless;
+	const bool await_attachments = !av->isSelf() && worn == 0 && pending == 0 && waited < 12.f;
+	const bool complete = parts_ready && textures && worn_stable && !await_attachments;
 	allynMark(st.at_appearance, appearance, waited);
 	allynMark(st.at_bakes, bakes_ready, waited);
 	allynMark(st.at_geom, geom, waited);
 	allynMark(st.at_faces, textures, waited);
 	allynMark(st.at_ready, complete, waited);
-	const bool past = waited > 60.f;
+	const bool past = waited > 90.f;
 	const bool still = !complete && !past;
 	if (still)
 	{
@@ -776,7 +1172,9 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 			<< " pronto=" << allynWhen(st.at_ready)
 			<< (past && !complete ? " limite" : "")
 			<< LL_ENDL;
+		attachTraceAvatar(av, st, false, true);
 		st.shown_once = true;
+		st.revealed_at = now;
 		st.hold = false;
 		st.bar = -1.f;
 		return;
@@ -816,6 +1214,7 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 	st.shown = llmax(st.shown, llmin(parts * 0.9f + 0.1f * delay_frac, 0.99f));
 	st.hold = true;
 	st.bar = st.shown;
+	attachTraceAvatar(av, st, true, false);
 }
 }
 bool allynImagePending(LLViewerTexture* tex, LLFace* face)

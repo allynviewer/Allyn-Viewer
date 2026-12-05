@@ -223,7 +223,7 @@ public:
 protected:
 	LLTextureFetchWorker(LLTextureFetch* fetcher, FTType f_type,
 						 const std::string& url, const LLUUID& id, const LLHost& host,
-						 F32 priority, S32 discard, S32 size, F32 screen_px, bool first_show, bool urgent, bool interface_image);
+						 F32 priority, S32 discard, S32 size, F32 screen_px, bool first_show, bool urgent, bool interface_image, bool avatar_wear);
 private:
 	void startWork(S32 param);
 	void endWork(S32 param, bool aborted);
@@ -334,6 +334,7 @@ private:
 	BOOL mNeedsAux;
 	bool mNeedsFirstShow;
 	bool mUrgent;
+	bool mAvatarWear;
 	bool mInterface;
 	bool mCannotRefine;
 	boost::atomic<bool> mDecodeActive;
@@ -748,7 +749,8 @@ LLTextureFetchWorker::LLTextureFetchWorker(LLTextureFetch* fetcher,
 										   F32 screen_px,
 										   bool first_show,
 										   bool urgent,
-										   bool interface_image)
+										   bool interface_image,
+										   bool avatar_wear)
 	: LLWorkerClass(fetcher, "TextureFetch"),
 	  mState(INIT),
 	  mWriteToCacheState(NOT_WRITE),
@@ -783,6 +785,7 @@ LLTextureFetchWorker::LLTextureFetchWorker(LLTextureFetch* fetcher,
 	  mNeedsAux(FALSE),
 	  mNeedsFirstShow(first_show),
 	  mUrgent(urgent),
+	  mAvatarWear(avatar_wear),
 	  mInterface(interface_image),
 	  mCannotRefine(false),
 	  mDecodeActive(false),
@@ -1772,14 +1775,14 @@ bool LLTextureFetchWorker::doWork(S32 param)
 			{
 				holdFirstWait();
 			}
-			setPriority(FETCH_WAIT_PRIORITY);
+			setPriority(parkedFetchPriority(mWorkPriority));
 			return false;
 		}
 		releaseFirstWait();
 		mRawImage = NULL;
 		mAuxImage = NULL;
 		U32 band = LLWorkerThread::PRIORITY_NORMAL;
-		if (first || avatar_bake)
+		if (first || avatar_bake || (mAvatarWear && mFinestDecoded < 0))
 		{
 			band = LLWorkerThread::PRIORITY_HIGH;
 		}
@@ -2354,6 +2357,9 @@ LLTextureFetch::LLTextureFetch(LLTextureCache* cache, LLImageDecodeThread* image
 	mBakeMeshYield(0),
 	mWakeHttp(0),
 	mWakeDecode(0),
+	mWakeDecodeSelf(0),
+	mWakeDecodeWear(0),
+	mWakeDecodeWorld(0),
 	mRefineStarted(0),
 	mRefineDecoded(0),
 	mRefineFull(0),
@@ -2446,7 +2452,7 @@ void LLTextureFetchWorker::fitLoadedDiscard()
 }
 bool LLTextureFetch::createRequest(FTType f_type, const std::string& url, const LLUUID& id, const LLHost& host, F32 priority,
 								   S32 w, S32 h, S32 c, S32 desired_discard, bool needs_aux, bool can_use_http, F32 screen_px,
-								   bool first_show, bool urgent, bool interface_image)
+								   bool first_show, bool urgent, bool interface_image, bool avatar_wear)
 {
 	if (mDebugPause)
 	{
@@ -2520,6 +2526,10 @@ bool LLTextureFetch::createRequest(FTType f_type, const std::string& url, const 
 		{
 			worker->mUrgent = true;
 		}
+		if (avatar_wear)
+		{
+			worker->mAvatarWear = true;
+		}
 		if (interface_image)
 		{
 			worker->mInterface = true;
@@ -2539,7 +2549,7 @@ bool LLTextureFetch::createRequest(FTType f_type, const std::string& url, const 
 	}
 	else
 	{
-		worker = new LLTextureFetchWorker(this, f_type, url, id, host, priority, desired_discard, desired_size, screen_px, first_show, urgent, interface_image);
+		worker = new LLTextureFetchWorker(this, f_type, url, id, host, priority, desired_discard, desired_size, screen_px, first_show, urgent, interface_image, avatar_wear);
 		lockQueue() ;
 		mRequestMap[id] = worker;
 		unlockQueue() ;
@@ -2905,6 +2915,9 @@ void LLTextureFetch::logLoadPulse()
 		<< " falha=" << getHttpOtherFailCount()
 		<< " primeiro=" << (S32)mFirstShowWaiting
 		<< " decodes=" << (S32)mDecodesInFlight
+		<< " promove_eu=" << (U32)mWakeDecodeSelf
+		<< " promove_roupa=" << (U32)mWakeDecodeWear
+		<< " promove_mundo=" << (U32)mWakeDecodeWorld
 		<< " malha_http=" << LLMeshRepository::sHTTPRequestCount
 		<< " malha_mb=" << (F32)LLMeshRepository::sBytesReceived / 1000000.f
 		<< " malha_lod=" << LLMeshRepository::sLODPending
@@ -3060,7 +3073,8 @@ void LLTextureFetch::serviceWaits()
 			continue;
 		}
 		U32 pri = worker->getPriority();
-		if (pri >= LLWorkerThread::PRIORITY_HIGH)
+		const bool decode_parked = worker->mState == LLTextureFetchWorker::DECODE_IMAGE && !worker->mDecodeActive;
+		if (pri >= LLWorkerThread::PRIORITY_HIGH && !decode_parked)
 		{
 			continue;
 		}
@@ -3150,11 +3164,15 @@ void LLTextureFetch::serviceWaits()
 			{
 				score += 0x60000000u;
 			}
+			else if (unseen && worker->mAvatarWear)
+			{
+				score += 0x50000000u;
+			}
 			else if (unseen)
 			{
 				score += 0x40000000u;
 			}
-			else if (bake)
+			else if (bake || worker->mAvatarWear)
 			{
 				score += 0x20000000u;
 			}
@@ -3196,9 +3214,22 @@ void LLTextureFetch::serviceWaits()
 	}
 	for (S32 i = 0; i < decode_count; ++i)
 	{
-		decode_workers[i]->diagDecode(LLTextureFetchWorker::DIAG_PROMOTE, "DECODE_PROMOTE", decode_workers[i]->mLoadedDiscard, -1, 0.f);
-		decode_workers[i]->setPriority(LLWorkerThread::PRIORITY_HIGH | decode_workers[i]->mWorkPriority);
+		LLTextureFetchWorker* promoted = decode_workers[i];
+		promoted->diagDecode(LLTextureFetchWorker::DIAG_PROMOTE, "DECODE_PROMOTE", promoted->mLoadedDiscard, -1, 0.f);
+		promoted->setPriority(LLWorkerThread::PRIORITY_HIGH | promoted->mWorkPriority);
 		mWakeDecode += 1;
+		if (promoted->mInterface || promoted->mUrgent)
+		{
+			mWakeDecodeSelf += 1;
+		}
+		else if (promoted->mAvatarWear)
+		{
+			mWakeDecodeWear += 1;
+		}
+		else
+		{
+			mWakeDecodeWorld += 1;
+		}
 	}
 }
 void LLTextureFetch::threadedUpdate()
@@ -3211,7 +3242,8 @@ void LLTextureFetch::threadedUpdate()
 		commonUpdate();
 	}
 	static LLFrameTimer wake_timer;
-	if (wake_timer.getElapsedTimeF32() >= 0.005f)
+	F32 wake_every = ((S32)mFirstShowWaiting > (S32)mDecodesInFlight) ? 0.002f : 0.005f;
+	if (wake_timer.getElapsedTimeF32() >= wake_every)
 	{
 		wake_timer.reset();
 		serviceWaits();

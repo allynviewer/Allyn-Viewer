@@ -1475,7 +1475,7 @@ F32 LLViewerFetchedTexture::calcDecodePriority()
 			setAdditionalDecodePriority(mBoostLevel >= LLGLTexture::BOOST_AVATAR_BAKED_SELF ? 0.75f : 0.5f);
 			priority = PRIORITY_DELTA_DISCARD_LEVEL_FACTOR;
 		}
-		else if (mBoostLevel > BOOST_HIGH)
+		else if (mBoostLevel >= BOOST_HIGH)
 		{
 			priority = 1.f;
 		}
@@ -1524,7 +1524,7 @@ F32 LLViewerFetchedTexture::calcDecodePriority()
 		}
 		pixel_priority = llclamp(pixel_priority, 0.0f, MAX_PRIORITY_PIXEL);
 		priority += pixel_priority + PRIORITY_BOOST_LEVEL_FACTOR * mBoostLevel;
-		if ( mBoostLevel > BOOST_HIGH)
+		if (mBoostLevel >= BOOST_HIGH)
 		{
 			if(mBoostLevel > BOOST_SUPER_HIGH)
 			{
@@ -1537,6 +1537,16 @@ F32 LLViewerFetchedTexture::calcDecodePriority()
 			else
 			{
 				priority += PRIORITY_BOOST_HIGH_FACTOR;
+			}
+		}
+		else if (mBoostLevel == BOOST_AVATAR_BAKED
+			|| mBoostLevel == BOOST_AVATAR
+			|| mBoostLevel == BOOST_AVATAR_BAKED_SELF
+			|| mBoostLevel == BOOST_AVATAR_SELF)
+		{
+			if (!mCachedRawImageReady)
+			{
+				priority += PRIORITY_BOOST_HIGH_FACTOR * 0.5f;
 			}
 		}
 		if(mAdditionalDecodePriority > 0.0f)
@@ -1907,9 +1917,14 @@ bool LLViewerFetchedTexture::updateFetch()
 			|| mBoostLevel == LLGLTexture::BOOST_ICON
 			|| mBoostLevel == LLGLTexture::BOOST_HUD
 			|| mBoostLevel == LLGLTexture::BOOST_PREVIEW;
+		bool avatar_wear = mBoostLevel == LLGLTexture::BOOST_HIGH
+			|| mBoostLevel == LLGLTexture::BOOST_AVATAR
+			|| mBoostLevel == LLGLTexture::BOOST_AVATAR_BAKED
+			|| mBoostLevel == LLGLTexture::BOOST_AVATAR_SELF
+			|| mBoostLevel == LLGLTexture::BOOST_AVATAR_BAKED_SELF;
 		fetch_request_created = LLAppViewer::getTextureFetch()->createRequest(mFTType, mUrl, getID(), getTargetHost(), decode_priority,
 																			  w, h, c, desired_discard, needsAux(), mCanUseHTTP, live_screen_px,
-																			  first_show, urgent, interface_image);
+																			  first_show, urgent, interface_image, avatar_wear);
 		if (fetch_request_created)
 		{
 			mHasFetcher = TRUE;
