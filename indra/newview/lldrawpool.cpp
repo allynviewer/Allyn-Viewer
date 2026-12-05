@@ -482,6 +482,7 @@ struct AllynLoadState
 	bool reported;
 	bool rehold_block_logged;
 	bool body_logged;
+	bool soft_revealed;
 	F32 revealed_at;
 	F32 bar;
 	S32 worn_seen;
@@ -856,6 +857,65 @@ static void allynHurry(LLViewerTexture* img, LLVOAvatar* av)
 		fetched->setBoostLevel(want);
 	}
 }
+static void allynHurryWornObject(LLVOAvatar* av, LLViewerObject* obj)
+{
+	if (!obj || obj->isDead() || obj->isHUDAttachment())
+	{
+		return;
+	}
+	LLVOVolume* vol = dynamic_cast<LLVOVolume*>(obj);
+	if (vol && vol->isMesh())
+	{
+		LLVolume* volume = vol->getVolume();
+		if (volume && !(volume->isMeshAssetLoaded() && volume->getNumVolumeFaces() > 0))
+		{
+			gMeshRepo.loadMesh(vol, volume->getParams(), vol->getLOD());
+		}
+	}
+	const S32 faces = llmin((S32)obj->getNumFaces(), (S32)obj->getNumTEs());
+	for (S32 f = 0; f < faces; ++f)
+	{
+		LLViewerTexture* face_tex = obj->getTEImage((U8)f);
+		if (allynImagePendingCore(face_tex, obj->getTE((U8)f), obj))
+		{
+			allynHurry(face_tex, av);
+		}
+		if (vol)
+		{
+			LLTextureEntry* te = obj->getTE((U8)f);
+			if (te && te->getMaterialParams().notNull())
+			{
+				LLMaterial* legacy = te->getMaterialParams().get();
+				if (legacy)
+				{
+					if (legacy->getNormalID().notNull())
+					{
+						allynHurry(vol->getTENormalMap((U8)f), av);
+					}
+					if (legacy->getSpecularID().notNull())
+					{
+						allynHurry(vol->getTESpecularMap((U8)f), av);
+					}
+				}
+			}
+		}
+	}
+	for (LLViewerObject::child_list_t::const_iterator it = obj->getChildren().begin(); it != obj->getChildren().end(); ++it)
+	{
+		allynHurryWornObject(av, it->get());
+	}
+}
+static void allynHurryAvatar(LLVOAvatar* av)
+{
+	if (!av || av->isDead())
+	{
+		return;
+	}
+	for (U32 i = 0; i < av->mAttachedObjectsVector.size(); ++i)
+	{
+		allynHurryWornObject(av, av->mAttachedObjectsVector[i].first);
+	}
+}
 static void allynMark(F32& at, bool done, F32 waited)
 {
 	if (!done)
@@ -1003,6 +1063,7 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 		st.reported = false;
 		st.rehold_block_logged = false;
 		st.body_logged = false;
+		st.soft_revealed = false;
 		st.revealed_at = -1.f;
 		st.bar = -1.f;
 		st.worn_seen = -1;
@@ -1049,8 +1110,12 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 		const S32 re_pending = (S32)av->mPendingAttachment.size();
 		const F32 re_waited = gFrameTimeSeconds - st.first_seen;
 		const F32 since_reveal = st.revealed_at < 0.f ? 0.f : (gFrameTimeSeconds - st.revealed_at);
-		const bool incomplete = re_mesh_wait > 0 || re_pending > 0 || re_face_pending > 0;
+		const bool incomplete = re_mesh_wait > 0 || re_pending > 0 || (!st.soft_revealed && re_face_pending > 0);
 		const bool can_rehold = incomplete && re_waited < 90.f && since_reveal >= 1.f;
+		if (re_mesh_wait > 0 || re_face_pending > 0)
+		{
+			allynHurryAvatar(av);
+		}
 		if (!can_rehold)
 		{
 			attachTraceAvatar(av, st, false, true);
@@ -1068,6 +1133,7 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 		st.shown_once = false;
 		st.reported = false;
 		st.rehold_block_logged = false;
+		st.soft_revealed = false;
 		st.revealed_at = -1.f;
 		st.loading_at = gFrameTimeSeconds;
 		st.hold = true;
@@ -1141,13 +1207,17 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 	const bool worn_stable = (now - st.worn_changed) >= 1.f;
 	const bool await_attachments = !av->isSelf() && worn == 0 && pending == 0 && waited < 12.f;
 	const bool complete = parts_ready && textures && worn_stable && !await_attachments;
+	const bool almost = parts_ready && worn_stable && !await_attachments
+		&& mesh_wait == 0 && pending == 0 && waited >= 45.f
+		&& face_total > 0 && face_done * 10 >= face_total * 9;
+	const bool showable = complete || almost;
 	allynMark(st.at_appearance, appearance, waited);
 	allynMark(st.at_bakes, bakes_ready, waited);
 	allynMark(st.at_geom, geom, waited);
 	allynMark(st.at_faces, textures, waited);
 	allynMark(st.at_ready, complete, waited);
 	const bool past = waited > 90.f;
-	const bool still = !complete && !past;
+	const bool still = !showable && !past;
 	if (still)
 	{
 		st.loading_at = now;
@@ -1170,10 +1240,11 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 			<< " geometria=" << allynWhen(st.at_geom)
 			<< " texturas=" << allynWhen(st.at_faces)
 			<< " pronto=" << allynWhen(st.at_ready)
-			<< (past && !complete ? " limite" : "")
+			<< (past && !showable ? " limite" : (almost && !complete ? " quase" : ""))
 			<< LL_ENDL;
 		attachTraceAvatar(av, st, false, true);
 		st.shown_once = true;
+		st.soft_revealed = almost && !complete;
 		st.revealed_at = now;
 		st.hold = false;
 		st.bar = -1.f;

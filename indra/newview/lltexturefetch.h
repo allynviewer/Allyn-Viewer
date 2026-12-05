@@ -172,6 +172,13 @@ private:
 	S32 mDecodeSlots;
 	LLAtomicS32 mDecodesInFlight;
 	LLAtomicS32 mFirstShowWaiting;
+	LLAtomicS32 mWearFirstWaiting;
+	LLAtomicU32 mWearFirstCount;
+	LLAtomicU32 mWearFirstMsSum;
+	LLAtomicU32 mWearFirstBucket0;
+	LLAtomicU32 mWearFirstBucket1;
+	LLAtomicU32 mWearFirstBucket2;
+	LLAtomicU32 mWearFirstBucket3;
 	LLAtomicU32 mYieldMesh;
 	LLAtomicU32 mYieldApprove;
 	LLAtomicU32 mYieldDecode;
