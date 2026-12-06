@@ -101,6 +101,8 @@ struct PotentialReturnableObject
 	LLBBox			box;
 	LLViewerRegion* pRegion;
 };
+LLVOAvatar* allynZoomTargetAvatar();
+F32 allynFetchPriorityDistance(const LLVector3& object_agent, const LLVOAvatar* owner = NULL);
 class LLViewerObject
 :	public LLPrimitive,
 	public LLRefCount,

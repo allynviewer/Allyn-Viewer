@@ -52,9 +52,97 @@ namespace AllynAssetRank
 		}
 		return rank;
 	}
-	inline U32 fetchRank(F32 px, bool shown, bool ahead)
+	inline U32 nearBias(F32 dist, F32 draw)
 	{
-		U32 rank = textureRank(px, shown);
+		if (!(draw > 1.f))
+		{
+			draw = 64.f;
+		}
+		if (!(dist >= 0.f))
+		{
+			return 0;
+		}
+		if (dist > draw)
+		{
+			dist = draw;
+		}
+		return (U32)((1.f - (dist / draw)) * (F32)NOTHING_SHOWN);
+	}
+	inline U32 decodeScore(F32 px, bool first, bool wear, bool own, bool zoom, bool full_refine, F32 dist, F32 draw, F32 waited_sec)
+	{
+		U32 near_b = (dist >= 0.f) ? nearBias(dist, draw) : 0;
+		bool nearby = dist >= 0.f && dist < 16.f;
+		bool close = nearby || zoom;
+		U32 score = clampPx(px) + near_b;
+		if (first)
+		{
+			score += NOTHING_SHOWN / 5;
+		}
+		U32 band;
+		if (own && first)
+		{
+			band = 0x70000000u;
+		}
+		else if (wear && first && close)
+		{
+			band = 0x60000000u;
+		}
+		else if (first && nearby)
+		{
+			band = 0x50000000u;
+		}
+		else if (wear && first)
+		{
+			band = 0x30000000u;
+		}
+		else if (first)
+		{
+			band = 0x28000000u;
+		}
+		else if (own && !full_refine)
+		{
+			band = 0x18000000u;
+		}
+		else if ((wear || zoom) && close && !full_refine)
+		{
+			band = 0x14000000u;
+		}
+		else if (!full_refine)
+		{
+			band = 0x10000000u;
+		}
+		else if (own || (close && (wear || zoom)))
+		{
+			band = 0x0C000000u;
+		}
+		else
+		{
+			band = 0x08000000u;
+		}
+		score += band;
+		if (!own && !wear && !zoom && waited_sec >= 8.f && score < 0x50000000u)
+		{
+			U32 room = 0x50000000u - score;
+			U32 lift = 0x04000000u;
+			score += (room > lift) ? lift : (room - 1u);
+		}
+		return score;
+	}
+	inline U32 fetchRank(F32 px, bool shown, bool ahead, F32 dist = -1.f, F32 draw = 0.f)
+	{
+		U32 rank = clampPx(px);
+		if (dist >= 0.f)
+		{
+			rank += nearBias(dist, draw);
+			if (!shown)
+			{
+				rank += NOTHING_SHOWN / 5;
+			}
+		}
+		else if (!shown)
+		{
+			rank += NOTHING_SHOWN;
+		}
 		if (!ahead)
 		{
 			return rank;

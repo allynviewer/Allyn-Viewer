@@ -3160,6 +3160,65 @@ bool LLViewerObject::isBeyondDrawDistance()
 	const LLVector3 delta = pos_agent - gAgentCamera.getCameraPositionAgent();
 	return delta.magVecSquared() > limit * limit;
 }
+LLVOAvatar* allynZoomTargetAvatar()
+{
+	if (gAgentCamera.getFocusOnAvatar())
+	{
+		return NULL;
+	}
+	LLViewerObject* focus = gAgentCamera.getFocusObject();
+	if (!focus || focus->isDead())
+	{
+		return NULL;
+	}
+	LLVOAvatar* avatar = focus->asAvatar();
+	if (!avatar)
+	{
+		avatar = focus->getAvatar();
+	}
+	if (!avatar)
+	{
+		avatar = focus->getAvatarAncestor();
+	}
+	if (!avatar || avatar->isDead() || avatar->isSelf() || avatar->isUIAvatar())
+	{
+		return NULL;
+	}
+	return avatar;
+}
+F32 allynFetchPriorityDistance(const LLVector3& object_agent, const LLVOAvatar* owner)
+{
+	if (owner && owner == allynZoomTargetAvatar())
+	{
+		return 0.f;
+	}
+	const LLVector3 avatar = gAgent.getPositionAgent();
+	const F32 avatar_dist = (object_agent - avatar).magVec();
+	if (gAgentCamera.getFocusOnAvatar())
+	{
+		return avatar_dist;
+	}
+	const LLVector3 focus = gAgent.getPosAgentFromGlobal(gAgentCamera.getFocusGlobal());
+	const F32 focus_dist = (object_agent - focus).magVec();
+	const LLVector3 camera = gAgentCamera.getCameraPositionAgent();
+	LLVector3 to = object_agent - camera;
+	const F32 to_len = to.magVec();
+	F32 facing = 1.f;
+	if (to_len > 0.01f)
+	{
+		facing = (to * LLViewerCamera::getInstance()->getAtAxis()) / to_len;
+	}
+	F32 draw = gAgentCamera.mDrawDistance;
+	if (!(draw > 1.f))
+	{
+		draw = 64.f;
+	}
+	if (facing > 0.25f || focus_dist < 4.f)
+	{
+		return focus_dist;
+	}
+	return avatar_dist + draw;
+}
 bool LLViewerObject::syncDrawDistanceVisibility()
 {
 	const bool beyond = isBeyondDrawDistance();

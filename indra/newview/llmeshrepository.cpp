@@ -2051,7 +2051,7 @@ void LLMeshLODResponder::completedRaw(LLChannelDescriptors const& channels,
 			llassert(is_internal_http_error_that_warrants_a_retry(mStatus) || mStatus == HTTP_SERVICE_UNAVAILABLE);
 			LL_WARNS() << "Unhandled status " << mStatus << LL_ENDL;
 			LLMutexLock lock(gMeshRepo.mThread->mMutex);
-			gMeshRepo.mThread->mUnavailableQ.push(LODRequest(mMeshParams, mLOD));
+			gMeshRepo.mThread->mUnavailableQ.push(LLMeshRepoThread::LODRequest(mMeshParams, mLOD));
 		}
 		return;
 	}
@@ -2696,17 +2696,18 @@ void LLMeshRepository::notifyLoadedMeshes()
 				{
 					if (LLDrawable* drawable = vobj->mDrawable)
 					{
-						F32 dist = llmax(drawable->mDistanceWRTCamera, 0.1f);
 						F32 radius = drawable->getRadius();
 						bool own = false;
 						bool on_hold = false;
+						LLVector3 pos = vobj->getPositionAgent();
+						LLVOAvatar* avatar = NULL;
 						if (vobj->isHUDAttachment())
 						{
 							own = true;
 						}
 						else if (vobj->isAttachment() || drawable->isState(LLDrawable::RIGGED))
 						{
-							LLVOAvatar* avatar = vobj->getAvatar();
+							avatar = vobj->getAvatar();
 							if (!avatar)
 							{
 								avatar = vobj->getAvatarAncestor();
@@ -2733,7 +2734,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 								{
 									radius = AVATAR_LOD_RADIUS;
 								}
-								dist = llmax(av_drawable->mDistanceWRTCamera, 1.f);
+								pos = avatar->getPositionAgent();
 								if (avatar->isSelf())
 								{
 									own = true;
@@ -2744,6 +2745,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 								radius = llmax(radius, AVATAR_LOD_RADIUS);
 							}
 						}
+						F32 dist = llmax(allynFetchPriorityDistance(pos, avatar), 0.1f);
 						F32 cur_score = radius / dist;
 						if (own)
 						{

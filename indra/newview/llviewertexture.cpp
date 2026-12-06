@@ -49,6 +49,8 @@
 #include "pipeline.h"
 #include "llappviewer.h"
 #include "llface.h"
+#include "llviewerobject.h"
+#include "llvoavatar.h"
 #include "llviewercamera.h"
 #include "lltextureentry.h"
 #include "lltexturemanagerbridge.h"
@@ -1712,6 +1714,52 @@ bool LLViewerFetchedTexture::updateFetch()
 	{
 		live_screen_px = sqrtf(mMaxVirtualSize);
 	}
+	F32 near_dist = -1.f;
+	bool self_wear = false;
+	for (U32 ch = 0; ch < LLRender::NUM_TEXTURE_CHANNELS; ++ch)
+	{
+		for (U32 i = 0; i < mNumFaces[ch]; ++i)
+		{
+			LLFace* facep = mFaceList[ch][i];
+			if (!facep)
+			{
+				continue;
+			}
+			LLViewerObject* obj = facep->getViewerObject();
+			if (!obj || obj->isDead() || obj->isBeyondDrawDistance())
+			{
+				continue;
+			}
+			LLVector3 pos = obj->getPositionAgent();
+			LLVOAvatar* avatar = obj->asAvatar();
+			if (!avatar)
+			{
+				avatar = obj->getAvatar();
+			}
+			if (!avatar)
+			{
+				avatar = obj->getAvatarAncestor();
+			}
+			if (avatar)
+			{
+				pos = avatar->getPositionAgent();
+				if (avatar->isSelf())
+				{
+					self_wear = true;
+				}
+			}
+			F32 dist = allynFetchPriorityDistance(pos, avatar);
+			if (near_dist < 0.f || dist < near_dist)
+			{
+				near_dist = dist;
+			}
+		}
+	}
+	F32 fetch_px = live_screen_px;
+	if (near_dist >= 0.f && fetch_px < 8.f)
+	{
+		fetch_px = 8.f;
+	}
 	if (mIsFetching)
 	{
 		S32 fetch_discard = current_discard;
@@ -1842,8 +1890,8 @@ bool LLViewerFetchedTexture::updateFetch()
 				mStopFetchingTimer.reset();
 				LLAppViewer::getTextureFetch()->updateRequestPriority(mID, decode_priority);
 			}
-			LLAppViewer::getTextureFetch()->updateRequestScreen(mID, live_screen_px);
-			if (mBoostLevel >= LLGLTexture::BOOST_AVATAR_BAKED_SELF)
+			LLAppViewer::getTextureFetch()->updateRequestScreen(mID, fetch_px, near_dist);
+			if (self_wear || mBoostLevel >= LLGLTexture::BOOST_AVATAR_BAKED_SELF)
 			{
 				LLAppViewer::getTextureFetch()->markRequestUrgent(mID);
 			}
@@ -1916,7 +1964,7 @@ bool LLViewerFetchedTexture::updateFetch()
 		}
 		bool fetch_request_created = false;
 		bool first_show = current_discard < 0;
-		bool urgent = mBoostLevel >= LLGLTexture::BOOST_AVATAR_BAKED_SELF;
+		bool urgent = self_wear || mBoostLevel >= LLGLTexture::BOOST_AVATAR_BAKED_SELF;
 		bool interface_image = mBoostLevel == LLGLTexture::BOOST_UI
 			|| mBoostLevel == LLGLTexture::BOOST_ICON
 			|| mBoostLevel == LLGLTexture::BOOST_HUD
@@ -1926,18 +1974,20 @@ bool LLViewerFetchedTexture::updateFetch()
 			|| mBoostLevel == LLGLTexture::BOOST_AVATAR_BAKED
 			|| mBoostLevel == LLGLTexture::BOOST_AVATAR_SELF
 			|| mBoostLevel == LLGLTexture::BOOST_AVATAR_BAKED_SELF;
-		bool defer_refine = !first_show && !urgent && !interface_image
+		bool placed = avatar_wear || near_dist >= 0.f;
+		bool defer_refine = !first_show && !urgent && !interface_image && !placed
 			&& LLAppViewer::getTextureFetch()->deferFinerFetch();
-		bool needs_screen = !urgent && !interface_image && live_screen_px < 1.f;
+		bool needs_screen = !urgent && !interface_image && fetch_px < 1.f;
 		if (defer_refine || needs_screen)
 		{
 			make_request = false;
 		}
 		else fetch_request_created = LLAppViewer::getTextureFetch()->createRequest(mFTType, mUrl, getID(), getTargetHost(), decode_priority,
-																			  w, h, c, desired_discard, needsAux(), mCanUseHTTP, live_screen_px,
+																			  w, h, c, desired_discard, needsAux(), mCanUseHTTP, fetch_px,
 																			  first_show, urgent, interface_image, avatar_wear);
 		if (fetch_request_created)
 		{
+			LLAppViewer::getTextureFetch()->updateRequestScreen(getID(), fetch_px, near_dist);
 			mHasFetcher = TRUE;
 			mIsFetching = TRUE;
 			mRequestedDiscardLevel = desired_discard;
