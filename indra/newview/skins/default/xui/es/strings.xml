@@ -284,6 +284,9 @@ Si crees que esto es un error, contacta con support@secondlife.com
 	<string name="AgentLostConnection">
 		Esta región está experimentando problemas. Revisa por favor tu conexión a Internet.
 	</string>
+	<string name="LinkHealthStalled">
+		Esperando a la región ([SECONDS] s): la conexión es inestable
+	</string>
 	<string name="SavingSettings">
 		Guardando tus configuraciones...
 	</string>

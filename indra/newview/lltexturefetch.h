@@ -92,6 +92,13 @@ public:
 	U32 getHttpTextureBytes() const { return mHttpTextureBytes; }
 	void noteViewerAccept() { mViewerAccept += 1; }
 	void noteGpuReplace() { mGpuReplace += 1; }
+	void noteGpuOk() { mGpuOk += 1; }
+	void noteGpuFail() { mGpuFail += 1; }
+	void noteGpuSkip() { mGpuSkip += 1; }
+	S32 getHttpSendWaiting() const { return (S32)mHttpSendWaiting; }
+	S32 textureHttpWater() const;
+	bool texturesNeedHttpRoom() const;
+	bool deferFinerFetch() const;
     S32 getPending();
 	void logLoadPulse();
 	void lockQueue() { mQueueMutex.lock(); }
@@ -180,6 +187,8 @@ private:
 	LLAtomicU32 mWearFirstBucket1;
 	LLAtomicU32 mWearFirstBucket2;
 	LLAtomicU32 mWearFirstBucket3;
+	LLAtomicS32 mHttpSendWaiting;
+	LLAtomicU32 mHttpBlockWorld;
 	LLAtomicU32 mYieldMesh;
 	LLAtomicU32 mYieldApprove;
 	LLAtomicU32 mYieldDecode;
@@ -206,6 +215,9 @@ private:
 	LLAtomicU32 mSameLevelDecode;
 	LLAtomicU32 mViewerAccept;
 	LLAtomicU32 mGpuReplace;
+	LLAtomicU32 mGpuOk;
+	LLAtomicU32 mGpuFail;
+	LLAtomicU32 mGpuSkip;
 public:
 	static volatile bool svMetricsDataBreak;
 };

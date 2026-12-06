@@ -99,6 +99,7 @@
   <texture name="floating_ui/voice_mic_lvl2.png" file_name="floating_ui/voice_mic_lvl2.png" preload="true" />
   <texture name="floating_ui/voice_mic_lvl3.png" file_name="floating_ui/voice_mic_lvl3.png" preload="true" />
   <texture name="floating_ui/voice_unlock.png" file_name="floating_ui/voice_unlock.png" preload="true" />
+  <texture name="floating_ui/wifi_off.png" file_name="floating_ui/wifi_off.png" preload="true" />
   <texture name="floating_ui/volume.png" file_name="floating_ui/volume.png" preload="true" />
   <texture name="floating_ui/volume_muted.png" file_name="floating_ui/volume_muted.png" preload="true" />
   <texture name="icn_toolbar_about_land.tga" preload="true" />

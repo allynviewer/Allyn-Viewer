@@ -251,6 +251,9 @@ Bunun bir hata olduğunu düşünüyorsanız support@secondlife.com ile iletişi
 	<string name="AgentLostConnection">
 		Bu bölgede sorun yaşanıyor olabilir.  Lütfen İnternet bağlantınızı kontrol edin.
 	</string>
+	<string name="LinkHealthStalled">
+		Bölge bekleniyor ([SECONDS] sn): bağlantı istikrarsız
+	</string>
 	<string name="SavingSettings">
 		Ayarlarınız kaydediliyor...
 	</string>

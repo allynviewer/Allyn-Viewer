@@ -224,6 +224,9 @@ Se você acredita que isso é um erro, entre em contato com support@secondlife.c
 	<string name="AgentLostConnection">
 		Esta região pode estar passando por problemas. Verifique sua conexão com a internet.
 	</string>
+	<string name="LinkHealthStalled">
+		Aguardando a região ([SECONDS] s): a conexão está instável
+	</string>
 	<string name="SavingSettings">
 		Salvando configurações...
 	</string>

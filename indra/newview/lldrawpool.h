@@ -41,6 +41,7 @@ void allynMarkTextureLoading(LLViewerTexture* tex, bool force);
 bool allynImagePending(LLViewerTexture* tex, LLFace* face);
 F32 allynAvatarLoadBar(LLVOAvatar* avatar);
 bool allynAvatarHoldsLoad(LLVOAvatar* avatar);
+bool allynAvatarHoldsLoadCached(LLVOAvatar* avatar);
 class LLDrawPool
 {
 public:

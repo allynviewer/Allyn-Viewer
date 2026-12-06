@@ -306,6 +306,9 @@ Please try logging in again in a minute.
 	<string name="AgentLostConnection">
 		This region may be experiencing trouble.  Please check your connection to the Internet.
 	</string>
+	<string name="LinkHealthStalled">
+		Waiting for the region ([SECONDS] s): the connection is unsteady
+	</string>
 	<string name="SavingSettings">
 		Saving your settings...
 	</string>

@@ -255,6 +255,9 @@
 	<string name="AgentLostConnection">
 		このリージョンで障害が起きている可能性があります。インターネット接続を確認してください。
 	</string>
+	<string name="LinkHealthStalled">
+		リージョンを待っています（[SECONDS]秒）：接続が不安定です
+	</string>
 	<string name="SavingSettings">
 		設定を保存しています...
 	</string>

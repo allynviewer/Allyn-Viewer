@@ -228,6 +228,9 @@ Se ritieni che si tratti di un errore, contatta support@secondlife.com
 	<string name="AgentLostConnection">
 		Questa regione sta avendo problemi. Verifica la tua connessione a Internet.
 	</string>
+	<string name="LinkHealthStalled">
+		In attesa della regione ([SECONDS] s): la connessione è instabile
+	</string>
 	<string name="TooltipPerson">
 		Persona
 	</string>

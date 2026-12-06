@@ -126,6 +126,9 @@
 	<string name="AgentLostConnection">
 		In dieser Region kann es zu Problemen kommen. Bitte überprüfen Sie Ihre Internetverbindung.
 	</string>
+	<string name="LinkHealthStalled">
+		Warten auf die Region ([SECONDS] s): Die Verbindung ist instabil
+	</string>
 	<string name="SavingSettings">
 		Ihre Einstellungen werden gespeichert...
 	</string>

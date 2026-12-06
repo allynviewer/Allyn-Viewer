@@ -643,7 +643,11 @@ static void streamPBRMap(LLVOVolume* vol, LLViewerTexture* image, F32 vsize)
 	}
 	else if (vol->isAttachment())
 	{
-		want = (S32)LLGLTexture::BOOST_HIGH;
+		LLVOAvatar* avatar = vol->getAvatar();
+		if (avatar && (avatar->isSelf() || avatar->isUIAvatar()))
+		{
+			want = (S32)LLGLTexture::BOOST_HIGH;
+		}
 	}
 	if ((S32)image->getBoostLevel() < want)
 	{
@@ -798,15 +802,16 @@ static F32 wornFaceArea(const LLVOVolume* vol)
 		return (F32)LLViewerCamera::getInstance()->getScreenPixelArea();
 	}
 	LLVOAvatar* avatar = vol->getAvatar();
-	if (avatar)
+	if (!avatar || avatar->isDead() || (!avatar->isSelf() && !avatar->isUIAvatar()))
 	{
-		F32 area = avatar->getPixelArea();
-		if (area > 0.f)
-		{
-			return area;
-		}
+		return 0.f;
 	}
-	return 4096.f;
+	F32 area = avatar->getPixelArea();
+	if (area > 0.f)
+	{
+		return area;
+	}
+	return 0.f;
 }
 
 static void noteDrawnTexture(LLVOVolume* vol, LLViewerTexture* image, F32 vsize)
@@ -821,7 +826,11 @@ static void noteDrawnTexture(LLVOVolume* vol, LLViewerTexture* image, F32 vsize)
 	}
 	else if (vol->isAttachment())
 	{
-		image->setBoostLevel(LLGLTexture::BOOST_HIGH);
+		LLVOAvatar* avatar = vol->getAvatar();
+		if (avatar && (avatar->isSelf() || avatar->isUIAvatar()))
+		{
+			image->setBoostLevel(LLGLTexture::BOOST_HIGH);
+		}
 	}
 	if (vsize > 0.f)
 	{
@@ -840,15 +849,11 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 	{
 		return;
 	}
-	F32 fetch_size = vsize;
-	if (fetch_size <= 0.f && (vol->isVisible() || vol->mDrawable.notNull()))
+	if (vol->isBeyondDrawDistance())
 	{
-		F32 dist = vol->mDrawable.notNull() ? vol->mDrawable->mDistanceWRTCamera : 0.f;
-		if (vol->isVisible() || (dist >= 0.f && dist < 96.f))
-		{
-			fetch_size = 4096.f;
-		}
+		return;
 	}
+	F32 fetch_size = vsize;
 	F32 pixels = face->getPixelArea();
 	if (pixels > fetch_size)
 	{
@@ -973,15 +978,14 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 void LLVOVolume::updateTextureVirtualSize(bool forced)
 {
 	LL_RECORD_BLOCK_TIME(FTM_VOLUME_TEXTURES);
-	if(mDrawable.isNull())
+	if(mDrawable.isNull() || isBeyondDrawDistance())
 		return;
 	if(!forced)
 	{
 		if(!isVisible())
 		{
 			const S32 num_faces = mDrawable->getNumFaces();
-			F32 dist = mDrawable->mDistanceWRTCamera;
-			F32 fallback = (dist >= 0.f && dist < 96.f) ? 4096.f : 0.f;
+			F32 fallback = 0.f;
 			for (S32 i = 0; i < num_faces; i++)
 			{
 				LLFace* face = mDrawable->getFace(i);

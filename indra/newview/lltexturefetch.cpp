@@ -63,6 +63,7 @@
 #include "hippogridmanager.h"
 const U32 FETCH_WAIT_PRIORITY = 1;
 const S32 TEXTURE_HTTP_HIGH_WATER = 24;
+const S32 TEXTURE_HTTP_COLD_WATER = 48;
 static U32 parkedFetchPriority(U32 rank)
 {
 	if (rank < FETCH_WAIT_PRIORITY)
@@ -707,8 +708,21 @@ S32 discardForDecode(bool have_all, bool j2c, S32 loaded, S32 desired)
 	}
 	return discard;
 }
-const F32 TEXTURE_FIRST_EXTENT = 128.f;
-const F32 TEXTURE_WEAR_FIRST_EXTENT = 128.f;
+const F32 TEXTURE_FIRST_EXTENT_MIN = 32.f;
+const F32 TEXTURE_FIRST_EXTENT_MAX = 128.f;
+F32 firstDecodeExtent(F32 screen_px)
+{
+	F32 extent = screen_px;
+	if (extent < TEXTURE_FIRST_EXTENT_MIN)
+	{
+		extent = TEXTURE_FIRST_EXTENT_MIN;
+	}
+	if (extent > TEXTURE_FIRST_EXTENT_MAX)
+	{
+		extent = TEXTURE_FIRST_EXTENT_MAX;
+	}
+	return extent;
+}
 S32 coarseDiscard(S32 full_w, S32 full_h, S32 discard, F32 extent)
 {
 	S32 full = full_w;
@@ -1475,7 +1489,18 @@ bool LLTextureFetchWorker::doWork(S32 param)
 		}
 		bool avatar_bake = mFTType == FTT_SERVER_BAKE || mFTType == FTT_HOST_BAKE;
 		U32 rank = mInterface ? (U32)AllynAssetRank::URGENT + 1u : (mUrgent ? (U32)AllynAssetRank::URGENT : AllynAssetRank::fetchRank(mScreenPixels, mFinestDecoded >= 0, avatar_bake));
-		if (!mUrgent && mFetcher->getNumHTTPRequests() >= TEXTURE_HTTP_HIGH_WATER)
+		const bool world_tex = !mUrgent && !mAvatarWear && !mInterface && !avatar_bake;
+		const S32 http_inflight = mFetcher->getNumHTTPRequests();
+		const S32 tex_water = mFetcher->textureHttpWater();
+		const S32 world_http_cap = ((S32)mFetcher->mWearFirstWaiting > 0) ? llmax(12, tex_water - 8) : tex_water;
+		if (world_tex && http_inflight >= world_http_cap)
+		{
+			mFetcher->mHttpBlockWorld += 1;
+			mFetcher->clearHttpWait(mHttpWaitRank, mHttpWaiting);
+			setPriority(parkedFetchPriority(rank));
+			return false;
+		}
+		if (!mUrgent && http_inflight >= tex_water)
 		{
 			mFetcher->clearHttpWait(mHttpWaitRank, mHttpWaiting);
 			setPriority(parkedFetchPriority(rank));
@@ -1790,6 +1815,13 @@ bool LLTextureFetchWorker::doWork(S32 param)
 			LL_DEBUGS(LOG_TXT) << mID << " DECODE_IMAGE abort: (mFormattedImage->getDataSize() <= 0)" << LL_ENDL;
 			return true;
 		}
+		if (!mUrgent && !mInterface && mScreenPixels < 1.f)
+		{
+			releaseFirstWait();
+			releaseFirstComplete();
+			setPriority(parkedFetchPriority(mWorkPriority));
+			return false;
+		}
 		if (!mHaveAllData)
 		{
 			fitLoadedDiscard();
@@ -1807,7 +1839,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
 				full_w = mFormattedImage->getWidth();
 				full_h = mFormattedImage->getHeight();
 			}
-			F32 extent = mAvatarWear ? TEXTURE_WEAR_FIRST_EXTENT : TEXTURE_FIRST_EXTENT;
+			F32 extent = firstDecodeExtent(mScreenPixels);
 			discard = coarseDiscard(full_w, full_h, discard, extent);
 		}
 		mLoadedDiscard = discard;
@@ -2074,6 +2106,20 @@ bool LLTextureFetchWorker::doWork(S32 param)
 			{
 				bool j2c = mFormattedImage->getCodec() == IMG_CODEC_J2C;
 				S32 next = discardForDecode(true, j2c, mLoadedDiscard, mDesiredDiscard);
+				S32 slots = mFetcher->mDecodeSlots;
+				if (slots < 1)
+				{
+					slots = 1;
+				}
+				bool first_backlog = (S32)mFetcher->mFirstShowWaiting > slots
+					|| (S32)mFetcher->mFirstCompleteWaiting > slots;
+				if (!mUrgent && !mInterface && first_backlog && (mFinestDecoded < 0 || next < mFinestDecoded))
+				{
+					releaseFirstWait();
+					releaseFirstComplete();
+					setPriority(LLWorkerThread::PRIORITY_LOW | mWorkPriority);
+					return true;
+				}
 				if (mFinestDecoded < 0 || next < mFinestDecoded)
 				{
 					mLoadedDiscard = next;
@@ -2522,6 +2568,8 @@ LLTextureFetch::LLTextureFetch(LLTextureCache* cache, LLImageDecodeThread* image
 	mWearFirstBucket1(0),
 	mWearFirstBucket2(0),
 	mWearFirstBucket3(0),
+	mHttpSendWaiting(0),
+	mHttpBlockWorld(0),
 	mYieldMesh(0),
 	mYieldApprove(0),
 	mYieldDecode(0),
@@ -2547,7 +2595,10 @@ LLTextureFetch::LLTextureFetch(LLTextureCache* cache, LLImageDecodeThread* image
 	mSameLevelSkip(0),
 	mSameLevelDecode(0),
 	mViewerAccept(0),
-	mGpuReplace(0)
+	mGpuReplace(0),
+	mGpuOk(0),
+	mGpuFail(0),
+	mGpuSkip(0)
 {
 	mTextureInfo.setUpLogging(gSavedSettings.getBOOL("LogTextureDownloadsToViewerLog"), gSavedSettings.getBOOL("LogTextureDownloadsToSimulator"), U32Bytes(gSavedSettings.getU32("TextureLoggingThreshold")));
 }
@@ -2778,6 +2829,10 @@ void LLTextureFetch::noteHttpWait(U32& posted, bool& active, U32 rank)
 			mHttpWaitRanks.erase(it);
 		}
 	}
+	else
+	{
+		mHttpSendWaiting += 1;
+	}
 	mHttpWaitRanks.insert(rank);
 	posted = rank;
 	active = true;
@@ -2798,6 +2853,10 @@ void LLTextureFetch::clearHttpWait(U32 posted, bool& active)
 		mHttpWaitRanks.erase(it);
 	}
 	active = false;
+	if ((S32)mHttpSendWaiting > 0)
+	{
+		mHttpSendWaiting -= 1;
+	}
 	U32 best = mHttpWaitRanks.empty() ? 0 : *mHttpWaitRanks.rbegin();
 	AllynAssetRank::textureWaitRank() = best;
 	unlockQueue();
@@ -2863,6 +2922,32 @@ S32 LLTextureFetch::getNumHTTPRequests()
 	S32 size = (S32)mHTTPTextureQueue.size();
 	mNetworkQueueMutex.unlock();
 	return size;
+}
+S32 LLTextureFetch::textureHttpWater() const
+{
+	if ((S32)mHttpSendWaiting >= 100)
+	{
+		return TEXTURE_HTTP_COLD_WATER;
+	}
+	return TEXTURE_HTTP_HIGH_WATER;
+}
+bool LLTextureFetch::deferFinerFetch() const
+{
+	S32 slots = mDecodeSlots;
+	if (slots < 1)
+	{
+		slots = 1;
+	}
+	return (S32)mFirstShowWaiting > slots || (S32)mFirstCompleteWaiting > slots;
+}
+bool LLTextureFetch::texturesNeedHttpRoom() const
+{
+	if ((S32)mHttpSendWaiting <= 0)
+	{
+		return false;
+	}
+	S32 http_inflight = const_cast<LLTextureFetch*>(this)->getNumHTTPRequests();
+	return http_inflight < (textureHttpWater() / 2);
 }
 U32 LLTextureFetch::getTotalNumHTTPRequests()
 {
@@ -3012,6 +3097,12 @@ void LLTextureFetch::logLoadPulse()
 	S32 udp = 0;
 	S32 disco = 0;
 	S32 outra = 0;
+	S32 dec_roupa = 0;
+	S32 dec_mundo = 0;
+	S32 dec_first = 0;
+	S32 dec_refine = 0;
+	S32 dec_ativo = 0;
+	S32 dec_vazio = 0;
 	lockQueue();
 	for (map_t::iterator it = mRequestMap.begin(); it != mRequestMap.end(); ++it)
 	{
@@ -3030,7 +3121,34 @@ void LLTextureFetch::logLoadPulse()
 		if (stage == 1) ++cache;
 		else if (stage == 2) ++espera;
 		else if (stage == 3) ++voo;
-		else if (stage == 4) ++decode;
+		else if (stage == 4)
+		{
+			++decode;
+			if (worker->mAvatarWear)
+			{
+				++dec_roupa;
+			}
+			else
+			{
+				++dec_mundo;
+			}
+			if (worker->mDecodeActive)
+			{
+				++dec_ativo;
+			}
+			if (worker->mFormattedImage.isNull() || worker->mFormattedImage->getDataSize() <= 0)
+			{
+				++dec_vazio;
+			}
+			else if (worker->mFinestDecoded < 0)
+			{
+				++dec_first;
+			}
+			else
+			{
+				++dec_refine;
+			}
+		}
 		else if (stage == 5) ++udp;
 		else if (stage == 6) ++disco;
 		else ++outra;
@@ -3074,15 +3192,25 @@ void LLTextureFetch::logLoadPulse()
 	}
 	LL_INFOS("AllynLoad") << "fila"
 		<< " texturas=" << total
-		<< " http=" << http << "/24"
+		<< " http=" << http << "/" << textureHttpWater()
 		<< " bom=" << bom
 		<< " host=" << host
 		<< " mapa=" << mapa
 		<< " cena=" << cena
 		<< " cache=" << cache
 		<< " espera=" << espera
+		<< " http_esp=" << (S32)mHttpSendWaiting
+		<< " http_bloq_mundo=" << (U32)mHttpBlockWorld
 		<< " voo=" << voo
 		<< " decode=" << decode
+		<< " dec_roupa=" << dec_roupa
+		<< " dec_mundo=" << dec_mundo
+		<< " dec_first=" << dec_first
+		<< " dec_refine=" << dec_refine
+		<< " dec_ativo=" << dec_ativo
+		<< " dec_vazio=" << dec_vazio
+		<< " cede_dec=" << (U32)mYieldDecode
+		<< " mesmo_nivel=" << (U32)mSameLevelSkip
 		<< " udp=" << udp
 		<< " disco=" << disco
 		<< " outra=" << outra
@@ -3126,6 +3254,9 @@ void LLTextureFetch::logLoadPulse()
 		<< " pele_erro=" << LLMeshRepository::sSkinParseErrors
 		<< " pele_pedida=" << LLMeshRepository::sSkinSent
 		<< " cedeu=" << LLMeshRepository::sYieldToTexture
+		<< " rank_tex=" << (U32)AllynAssetRank::textureWaitRank()
+		<< " rank_malha=" << (U32)AllynAssetRank::meshWaitRank()
+		<< " rank_porta=" << (U32)AllynAssetRank::meshGateRank()
 		<< " avatares=" << avatares
 		<< " objetos=" << objetos
 		<< " malha_sem=" << malha_sem
@@ -3140,9 +3271,29 @@ void LLTextureFetch::logLoadPulse()
 		<< " rapido_uso=" << LLTextureCache::sFastHits
 		<< " rapido_vazio=" << LLTextureCache::sFastMisses
 		<< " rapido_ruim=" << LLTextureCache::sFastBad
+		<< " aceita=" << (U32)mViewerAccept
+		<< " gpu=" << (U32)mGpuReplace
+		<< " gpu_ok=" << (U32)mGpuOk
+		<< " gpu_falha=" << (U32)mGpuFail
+		<< " gpu_pula=" << (U32)mGpuSkip
+		<< " gpu_fila=" << (S32)gTextureList.mCreateTextureList.size()
+		<< " cede_aprov=" << (U32)mYieldApprove
 		<< (espera > 0 && http >= 24 ? " teto" : "")
 		<< (udp > 0 ? " udp_aberto" : "")
 		<< LL_ENDL;
+	const U32 gpu_fila = (U32)gTextureList.mCreateTextureList.size();
+	if (gpu_fila >= 50u || (U32)mGpuFail > 0)
+	{
+		LL_INFOS("AllynGpu") << "upload fila=" << gpu_fila
+			<< " ok=" << (U32)mGpuOk
+			<< " falha=" << (U32)mGpuFail
+			<< " pula=" << (U32)mGpuSkip
+			<< " tentativa=" << (U32)mGpuReplace
+			<< " aceita=" << (U32)mViewerAccept
+			<< " decode_estado=" << decode
+			<< " decodes=" << (S32)mDecodesInFlight
+			<< LL_ENDL;
+	}
 }
 bool LLTextureFetch::runCondition()
 {
@@ -3255,7 +3406,7 @@ void LLTextureFetch::serviceWaits()
 	bool blocked_refine = false;
 	bool promoted_refine = false;
 	S32 decode_room = mDecodeSlots - (S32)mDecodesInFlight;
-	S32 http_cap = TEXTURE_HTTP_HIGH_WATER - getNumHTTPRequests();
+	S32 http_cap = textureHttpWater() - getNumHTTPRequests();
 	if (decode_room > kCap)
 	{
 		decode_room = kCap;
@@ -3334,13 +3485,12 @@ void LLTextureFetch::serviceWaits()
 				continue;
 			}
 			bool unseen = worker->mFinestDecoded < 0;
-			bool bake = worker->mFTType == FTT_SERVER_BAKE || worker->mFTType == FTT_HOST_BAKE;
 			bool j2c = worker->mFormattedImage->getCodec() == IMG_CODEC_J2C;
 			bool have_all = worker->mHaveAllData != FALSE;
 			S32 discard = discardForDecode(have_all, j2c, worker->mLoadedDiscard, worker->mDesiredDiscard);
 			if (j2c && unseen)
 			{
-				F32 extent = worker->mAvatarWear ? TEXTURE_WEAR_FIRST_EXTENT : TEXTURE_FIRST_EXTENT;
+				F32 extent = firstDecodeExtent(worker->mScreenPixels);
 				discard = coarseDiscard(worker->mFormattedImage->getWidth(), worker->mFormattedImage->getHeight(), discard, extent);
 			}
 			if (discard < 0)
@@ -3353,46 +3503,28 @@ void LLTextureFetch::serviceWaits()
 				continue;
 			}
 			bool refine = stage == DECODE_STAGE_REFINE;
-			bool wear_waiting = (S32)mWearFirstWaiting > 0;
 			bool early_waiting = (S32)mFirstShowWaiting > 0 || (S32)mFirstCompleteWaiting > 0;
 			bool allow_starve = (U32)mRefineStarveSkip >= REFINE_STARVE_PROMOTE_AFTER;
-			if (refine && worker->mAvatarWear)
+			F32 pxf = worker->mScreenPixels;
+			if (!worker->mUrgent && !worker->mInterface && pxf < 1.f)
 			{
-				if (wear_waiting && !allow_starve)
-				{
-					blocked_refine = true;
-					continue;
-				}
+				continue;
 			}
-			else if (refine && early_waiting && !allow_starve)
+			if (pxf < 0.f)
+			{
+				pxf = 0.f;
+			}
+			if (pxf > 1000000.f)
+			{
+				pxf = 1000000.f;
+			}
+			U32 px = (U32)pxf;
+			if (refine && early_waiting && !allow_starve)
 			{
 				blocked_refine = true;
 				continue;
 			}
-			bool preferred = worker->mInterface || worker->mUrgent || (unseen && bake) || (unseen && worker->mAvatarWear);
-			bool world_unseen = unseen && !preferred;
-			if (wear_waiting && world_unseen)
-			{
-				if (decode_room < 2)
-				{
-					continue;
-				}
-				S32 world_in = 0;
-				for (S32 wi = 0; wi < decode_count; ++wi)
-				{
-					LLTextureFetchWorker* w = decode_workers[wi];
-					bool w_bake = w->mFTType == FTT_SERVER_BAKE || w->mFTType == FTT_HOST_BAKE;
-					if (w->mFinestDecoded < 0 && !w->mInterface && !w->mUrgent && !w_bake && !w->mAvatarWear)
-					{
-						++world_in;
-					}
-				}
-				if (world_in >= 1)
-				{
-					continue;
-				}
-			}
-			U32 score = worker->mWorkPriority;
+			U32 score = px;
 			if (worker->mInterface)
 			{
 				score += 0xC0000000u;
@@ -3401,29 +3533,13 @@ void LLTextureFetch::serviceWaits()
 			{
 				score += 0x80000000u;
 			}
-			else if (stage == DECODE_STAGE_FIRST && bake)
-			{
-				score += 0x60000000u;
-			}
-			else if (stage == DECODE_STAGE_FIRST && worker->mAvatarWear)
-			{
-				score += 0x50000000u;
-			}
-			else if (stage == DECODE_STAGE_FIRST)
+			else if (px >= 1u && (stage == DECODE_STAGE_FIRST || stage == DECODE_STAGE_FIRST_COMPLETE))
 			{
 				score += 0x40000000u;
 			}
-			else if (stage == DECODE_STAGE_FIRST_COMPLETE && (bake || worker->mAvatarWear))
+			else
 			{
-				score += 0x30000000u;
-			}
-			else if (stage == DECODE_STAGE_FIRST_COMPLETE)
-			{
-				score += 0x28000000u;
-			}
-			else if (stage == DECODE_STAGE_REFINE && (bake || worker->mAvatarWear))
-			{
-				score += 0x20000000u;
+				score += worker->mWorkPriority;
 			}
 			S32 slot = decode_count;
 			if (slot > decode_room)
@@ -3508,8 +3624,7 @@ void LLTextureFetch::threadedUpdate()
 		commonUpdate();
 	}
 	static LLFrameTimer wake_timer;
-	S32 early_decode_waiting = (S32)mFirstShowWaiting + (S32)mFirstCompleteWaiting;
-	F32 wake_every = (early_decode_waiting > (S32)mDecodesInFlight) ? 0.002f : 0.005f;
+	F32 wake_every = 0.02f;
 	if (wake_timer.getElapsedTimeF32() >= wake_every)
 	{
 		wake_timer.reset();

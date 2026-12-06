@@ -5348,13 +5348,13 @@ This should be as low as possible, but too low may break functionality</string>
     <key>CurlConcurrentConnectionsPerService</key>
     <map>
       <key>Comment</key>
-      <string>Maximum number of simultaneous curl connections per host:port service. Raised for mesh/BOM bake throughput (asset CDN).</string>
+      <string>Maximum number of simultaneous curl connections per host:port service. Raised so mesh and textures can share the asset CDN without starving (Aurora uses one adaptive pool 24-192).</string>
       <key>Persist</key>
       <integer>0</integer>
       <key>Type</key>
       <string>U32</string>
       <key>Value</key>
-      <integer>24</integer>
+      <integer>48</integer>
     </map>
     <key>CurlTimeoutDNSLookup</key>
     <map>
@@ -15474,13 +15474,13 @@ This should be as low as possible, but too low may break functionality</string>
   <key>MeshMaxConcurrentRequests</key>
   <map>
     <key>Comment</key>
-    <string>Number of threads to use for loading meshes.</string>
+    <string>Max in-flight mesh HTTP requests. Kept at or below CurlConcurrentConnectionsPerService so textures keep share of the asset CDN.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
     <string>U32</string>
     <key>Value</key>
-    <integer>32</integer>
+    <integer>24</integer>
   </map>
   <key>RunBtnState</key>
   <map>

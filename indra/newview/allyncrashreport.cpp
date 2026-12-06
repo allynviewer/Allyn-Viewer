@@ -728,11 +728,28 @@ void AllynCrashReport::enviarSePendente()
 	if (!gl.empty() && gl[gl.size() - 1] == '\n')
 		gl.erase(gl.size() - 1);
 
+	std::string evento = lerEvento();
+	if (evento.empty())
+		evento = eventoNome();
 	std::string motivo = ultimaLinhaCom(log, "Excecao Windows");
 	if (motivo.empty())
 		motivo = ultimaLinhaCom(log, "ERROR:");
 	if (motivo.empty())
 		motivo = blocoFatal(log);
+	const bool so_freeze = evento == "FROZE" || evento == "LOGOUT_FROZE";
+	const bool saida_pedida = log.find("requestQuit") != std::string::npos
+		|| log.find("setQuitting") != std::string::npos
+		|| log.find("Created logout marker") != std::string::npos;
+	if (motivo.empty() && (so_freeze || saida_pedida))
+	{
+		limparPendentes();
+		if (mutex)
+		{
+			ReleaseMutex(mutex);
+			CloseHandle(mutex);
+		}
+		return;
+	}
 	if (motivo.empty())
 		motivo = "encerrou sem exceção";
 	if (motivo.size() > 1000)
@@ -742,9 +759,6 @@ void AllynCrashReport::enviarSePendente()
 	corpo["versao"] = versao;
 	corpo["canal"] = canal;
 	corpo["build"] = build;
-	std::string evento = lerEvento();
-	if (evento.empty())
-		evento = eventoNome();
 	corpo["evento"] = evento;
 	corpo["duracao"] = gLastExecDuration;
 	corpo["os"] = os;

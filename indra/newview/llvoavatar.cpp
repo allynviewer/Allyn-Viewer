@@ -2250,6 +2250,13 @@ void LLVOAvatar::idleUpdate(LLAgent &agent, LLWorld &world, const F64 &time)
 	{
 		return;
 	}
+	if (!isSelf() && !isUIAvatar() && !isControlAvatar() && !mFirstAppearanceMessageReceived
+		&& !shouldSuppressForAvatarDisplay(getID())
+		&& mLastAppearanceMessageTimer.getElapsedTimeF32() > 2.f)
+	{
+		mLastAppearanceMessageTimer.reset();
+		requestInitialAppearance();
+	}
 	static S32 upd_freq = 4;
 	static S32 last_extent_frame = 0;
 	const S32 this_frame = LLDrawable::getCurrentFrame();
@@ -7879,7 +7886,7 @@ bool LLVOAvatar::shouldSuppressForAvatarDisplay(const LLUUID& id)
 }
 void LLVOAvatar::processAvatarAppearance( LLMessageSystem* mesgsys )
 {
-	if (!isSelf() && shouldSuppressForAvatarDisplay(getID()))
+	if (!isSelf() && (isBeyondDrawDistance() || shouldSuppressForAvatarDisplay(getID())))
 	{
 		return;
 	}

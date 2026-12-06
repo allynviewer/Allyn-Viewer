@@ -268,6 +268,7 @@ public:
 	bool hasMedia() const;
 	LLVector3 getApproximateFaceNormal(U8 face_id);
 	void setSculptChanged(BOOL has_changed) { mSculptChanged = has_changed; }
+	void markMeshOutsideDrawDistance() { mOutsideDrawDistance = TRUE; }
 	void updateVisualComplexity();
 	void notifyMeshLoaded();
 	bool isMediaDataBeingFetched() const;

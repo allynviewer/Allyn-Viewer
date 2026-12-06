@@ -1140,6 +1140,10 @@ void LLViewerFetchedTexture::addToCreateTexture()
 	{
 		mNeedsCreateTexture = FALSE;
 		destroyRawImage();
+		if (LLAppViewer::getTextureFetch())
+		{
+			LLAppViewer::getTextureFetch()->noteGpuSkip();
+		}
 	}
 	else
 	{
@@ -1922,7 +1926,14 @@ bool LLViewerFetchedTexture::updateFetch()
 			|| mBoostLevel == LLGLTexture::BOOST_AVATAR_BAKED
 			|| mBoostLevel == LLGLTexture::BOOST_AVATAR_SELF
 			|| mBoostLevel == LLGLTexture::BOOST_AVATAR_BAKED_SELF;
-		fetch_request_created = LLAppViewer::getTextureFetch()->createRequest(mFTType, mUrl, getID(), getTargetHost(), decode_priority,
+		bool defer_refine = !first_show && !urgent && !interface_image
+			&& LLAppViewer::getTextureFetch()->deferFinerFetch();
+		bool needs_screen = !urgent && !interface_image && live_screen_px < 1.f;
+		if (defer_refine || needs_screen)
+		{
+			make_request = false;
+		}
+		else fetch_request_created = LLAppViewer::getTextureFetch()->createRequest(mFTType, mUrl, getID(), getTargetHost(), decode_priority,
 																			  w, h, c, desired_discard, needsAux(), mCanUseHTTP, live_screen_px,
 																			  first_show, urgent, interface_image, avatar_wear);
 		if (fetch_request_created)

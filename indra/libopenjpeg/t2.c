@@ -5,6 +5,7 @@
  * Copyright (c) 2002-2003, Yannick Verschueren
  * Copyright (c) 2003-2007, Francois-Olivier Devaux and Antonin Descampe
  * Copyright (c) 2005, Herve Drolon, FreeImage Team
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -347,8 +348,15 @@ static int t2_decode_packet(opj_t2_t* t2, unsigned char *src, int len, opj_tcd_t
 	opj_bio_t *bio = NULL;	/* BIO component */
 
 	opj_tcd_resolution_t* res;
+	int skip_body = 0;
 	assert(&tile->comps[compno] != NULL);
 	res = &tile->comps[compno].resolutions[resno];
+	if (cp->reduce > 0) {
+		int nres = tile->comps[compno].numresolutions;
+		if (nres > cp->reduce && resno >= nres - cp->reduce) {
+			skip_body = 1;
+		}
+	}
 
 	if (layno == 0) {
 		for (bandno = 0; bandno < res->numbands; bandno++) {
@@ -574,6 +582,15 @@ static int t2_decode_packet(opj_t2_t* t2, unsigned char *src, int len, opj_tcd_t
 			do {
 				if (c + seg->newlen > src + len) {
 					return -999;
+				}
+				if (skip_body) {
+					c += seg->newlen;
+					cblk->numnewpasses -= seg->numnewpasses;
+					if (cblk->numnewpasses > 0) {
+						seg++;
+						cblk->numsegs++;
+					}
+					continue;
 				}
 
 #ifdef USE_JPWL

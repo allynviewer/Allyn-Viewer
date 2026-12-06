@@ -300,6 +300,9 @@ support@secondlife.com.
 	<string name="AgentLostConnection">
 		В этом регионе могут возникнуть проблемы.  Пожалуйста, проверьте подключение к Интернету.
 	</string>
+	<string name="LinkHealthStalled">
+		Ожидаем ответа региона ([SECONDS] с). Связь нестабильна.
+	</string>
 	<string name="SavingSettings">
 		Сохраняем настройки...
 	</string>

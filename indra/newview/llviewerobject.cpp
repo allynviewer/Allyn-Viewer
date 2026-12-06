@@ -3104,16 +3104,7 @@ bool LLViewerObject::isBeyondDrawDistance()
 		const F32 limit = gAgentCamera.mDrawDistance;
 		return limit > 0.f && delta.magVecSquared() > limit * limit;
 	}
-	LLViewerObject* root = this;
-	if (getParent())
-	{
-		LLXform* root_xform = getRoot();
-		if (root_xform)
-		{
-			root = (LLViewerObject*)root_xform;
-		}
-	}
-	const LLPCode pcode = root->getPCode();
+	const LLPCode pcode = getPCode();
 	if (pcode == LL_VO_CLOUDS
 		|| pcode == LL_VO_SURFACE_PATCH
 		|| pcode == LL_VO_WL_SKY
@@ -3130,20 +3121,43 @@ bool LLViewerObject::isBeyondDrawDistance()
 	{
 		return false;
 	}
-	F32 radius = root->getScale().magVec();
-	if (root->mDrawable.notNull())
+	F32 radius = getScale().magVec() * 0.5f;
+	if (!(radius > 0.f))
 	{
-		const LLVector4a* ext = root->mDrawable->getSpatialExtents();
-		LLVector4a diff;
-		diff.setSub(ext[1], ext[0]);
-		const F32 box = diff.getLength3().getF32();
-		if (box > radius)
-		{
-			radius = box;
-		}
+		radius = 0.f;
 	}
 	limit += radius;
-	const LLVector3 delta = root->getPositionAgent() - gAgentCamera.getCameraPositionAgent();
+	if (!mRegionp || !LLWorld::instance().isRegionListed(mRegionp))
+	{
+		return false;
+	}
+	LLVector3 pos_agent;
+	if (!isRoot())
+	{
+		const LLViewerObject* parent = (const LLViewerObject*)getParent();
+		if (!parent)
+		{
+			return true;
+		}
+		const LLViewerObject* chain = parent;
+		S32 guard = 0;
+		while (chain && !chain->isRoot())
+		{
+			const LLViewerObject* up = (const LLViewerObject*)chain->getParent();
+			if (!up || up == chain || ++guard > 64)
+			{
+				return true;
+			}
+			chain = up;
+		}
+		LLVector3 position_region = parent->getPositionRegion() + getPosition() * parent->getRotation();
+		pos_agent = mRegionp->getPosAgentFromRegion(position_region);
+	}
+	else
+	{
+		pos_agent = mRegionp->getPosAgentFromRegion(getPosition());
+	}
+	const LLVector3 delta = pos_agent - gAgentCamera.getCameraPositionAgent();
 	return delta.magVecSquared() > limit * limit;
 }
 bool LLViewerObject::syncDrawDistanceVisibility()

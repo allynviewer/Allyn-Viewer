@@ -379,6 +379,7 @@ set(viewer_SOURCE_FILES
     llnameeditor.cpp
     llnamelistctrl.cpp
     llnameui.cpp
+    lllinkhealth.cpp
     llnavigationbar.cpp
     llnetmap.cpp
     llnotify.cpp

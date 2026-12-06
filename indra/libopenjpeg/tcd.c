@@ -6,6 +6,7 @@
  * Copyright (c) 2003-2007, Francois-Olivier Devaux and Antonin Descampe
  * Copyright (c) 2005, Herve Drolon, FreeImage Team
  * Copyright (c) 2006-2007, Parvatha Elangovan
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -1327,6 +1328,71 @@ int tcd_encode_tile(opj_tcd_t *tcd, int tileno, unsigned char *dest, int len, op
 	return l;
 }
 
+static void tcd_mct_decoded(opj_tcd_t *tcd, opj_tcd_tile_t *tile) {
+	opj_tcd_tilecomp_t* tilec0 = &tile->comps[0];
+	int tw = tilec0->x1 - tilec0->x0;
+	int th = tilec0->y1 - tilec0->y0;
+	int resno = tcd->image->comps[0].resno_decoded;
+	int rw = tw;
+	int rh = th;
+	int j;
+	if (resno >= 0 && resno < tilec0->numresolutions) {
+		opj_tcd_resolution_t* res = &tilec0->resolutions[resno];
+		rw = res->x1 - res->x0;
+		rh = res->y1 - res->y0;
+	}
+	if (rw > tw) {
+		rw = tw;
+	}
+	if (rh > th) {
+		rh = th;
+	}
+	if (rw <= 0 || rh <= 0 || !tile->comps[0].data || !tile->comps[1].data || !tile->comps[2].data) {
+		return;
+	}
+	if (tcd->tcp->tccps[0].qmfbid == 1) {
+		if (rw == tw) {
+			mct_decode(tile->comps[0].data, tile->comps[1].data, tile->comps[2].data, rw * rh);
+		} else {
+			for (j = 0; j < rh; ++j) {
+				mct_decode(tile->comps[0].data + j * tw,
+						tile->comps[1].data + j * tw,
+						tile->comps[2].data + j * tw,
+						rw);
+			}
+		}
+	} else if (rw == tw || (tw & 3) == 0) {
+		if (rw == tw) {
+			mct_decode_real((float*)tile->comps[0].data,
+					(float*)tile->comps[1].data,
+					(float*)tile->comps[2].data,
+					rw * rh);
+		} else {
+			for (j = 0; j < rh; ++j) {
+				mct_decode_real(((float*)tile->comps[0].data) + j * tw,
+						((float*)tile->comps[1].data) + j * tw,
+						((float*)tile->comps[2].data) + j * tw,
+						rw);
+			}
+		}
+	} else {
+		for (j = 0; j < rh; ++j) {
+			float* c0 = ((float*)tile->comps[0].data) + j * tw;
+			float* c1 = ((float*)tile->comps[1].data) + j * tw;
+			float* c2 = ((float*)tile->comps[2].data) + j * tw;
+			int i;
+			for (i = 0; i < rw; ++i) {
+				float y = c0[i];
+				float u = c1[i];
+				float v = c2[i];
+				c0[i] = y + (v * 1.402f);
+				c1[i] = y - (u * 0.34413f) - (v * 0.71414f);
+				c2[i] = y + (u * 1.772f);
+			}
+		}
+	}
+}
+
 opj_bool tcd_decode_tile(opj_tcd_t *tcd, unsigned char *src, int len, int tileno, opj_codestream_info_t *cstr_info) {
 	int l;
 	int compno;
@@ -1396,6 +1462,7 @@ opj_bool tcd_decode_tile(opj_tcd_t *tcd, unsigned char *src, int len, int tileno
 
 	for (compno = 0; compno < tile->numcomps; ++compno) {
 		opj_tcd_tilecomp_t* tilec = &tile->comps[compno];
+		int saved_res = tilec->numresolutions;
 		/* The +3 is headroom required by the vectorized DWT */
 		tilec->data = (int*) opj_aligned_malloc((((tilec->x1 - tilec->x0) * (tilec->y1 - tilec->y0))+3) * sizeof(int));
         if (tilec->data == NULL)
@@ -1404,7 +1471,11 @@ opj_bool tcd_decode_tile(opj_tcd_t *tcd, unsigned char *src, int len, int tileno
             return OPJ_FALSE;
         }
 
+		if (tcd->cp->reduce > 0 && saved_res > tcd->cp->reduce) {
+			tilec->numresolutions = saved_res - tcd->cp->reduce;
+		}
 		t1_decode_cblks(t1, tilec, &tcd->tcp->tccps[compno]);
+		tilec->numresolutions = saved_res;
 	}
 	t1_destroy(t1);
 	t1_time = opj_clock() - t1_time;
@@ -1449,22 +1520,8 @@ opj_bool tcd_decode_tile(opj_tcd_t *tcd, unsigned char *src, int len, int tileno
 	/*----------------MCT-------------------*/
 
 	if (tcd->tcp->mct) {
-		int n = (tile->comps[0].x1 - tile->comps[0].x0) * (tile->comps[0].y1 - tile->comps[0].y0);
-
 		if (tile->numcomps >= 3 ){
-			if (tcd->tcp->tccps[0].qmfbid == 1) {
-				mct_decode(
-						tile->comps[0].data,
-						tile->comps[1].data,
-						tile->comps[2].data,
-						n);
-			} else {
-				mct_decode_real(
-						(float*)tile->comps[0].data,
-						(float*)tile->comps[1].data,
-						(float*)tile->comps[2].data,
-						n);
-			}
+			tcd_mct_decoded(tcd, tile);
 		} else{
 			opj_event_msg(tcd->cinfo, EVT_WARNING,"Number of components (%d) is inconsistent with a MCT. Skip the MCT step.\n",tile->numcomps);
 		}

@@ -1477,7 +1477,7 @@ bool LLAppViewer::initThreads()
 		{
 			cores = 4;
 		}
-		decode_threads = llclamp(cores, 2, 8);
+		decode_threads = llclamp(cores, 2, 12);
 		U32 override_threads = gSavedSettings.getU32("ImageDecodeThreads");
 		if (override_threads > 0)
 		{

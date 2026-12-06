@@ -115,6 +115,7 @@
 #include "llstatusbar.h"
 #include "llnavigationbar.h"
 #include "llnotifyiconbar.h"
+#include "lllinkhealth.h"
 #include "llstatview.h"
 #include "llsurface.h"
 #include "llsurfacepatch.h"
@@ -1626,6 +1627,10 @@ void LLViewerWindow::initWorldUI_postLogin()
 		getRootView()->addChild(gNotifyIconBar);
 		getRootView()->sendChildToFront(gNotifyIconBar);
 		gNotifyIconBar->updatePosition();
+		gLinkHealth = new LLLinkHealth(std::string("link_health"), LLRect());
+		getRootView()->addChild(gLinkHealth);
+		getRootView()->sendChildToFront(gLinkHealth);
+		gLinkHealth->update();
 		gNavigationBar->updateFloaterViewTop();
 		getRootView()->sendChildToFront(gMenuHolder);
 		if ( gSavedPerAccountSettings.getBOOL("LogShowHistory") )
@@ -1669,6 +1674,7 @@ void LLViewerWindow::shutdownViews()
 	gStatusBar = NULL;
 	gNavigationBar = NULL;
 	gNotifyIconBar = NULL;
+	gLinkHealth = NULL;
 	gIMMgr = NULL;
 	gHoverView = NULL;
 	gFloaterView		= NULL;
@@ -2549,6 +2555,10 @@ static void raiseFloatersOverChrome(LLView* root, LLView* progress)
 	{
 		root->sendChildToFront(gNotifyBoxView);
 	}
+	if (gLinkHealth)
+	{
+		root->sendChildToFront(gLinkHealth);
+	}
 	if (gMenuHolder && menu_open)
 	{
 		root->sendChildToFront(gMenuHolder);
@@ -2601,6 +2611,10 @@ void LLViewerWindow::updateLayout()
 	if (gNavigationBar)
 	{
 		gNavigationBar->refresh();
+	}
+	if (gLinkHealth)
+	{
+		gLinkHealth->update();
 	}
 	if (gChatBar)
 	{

@@ -66,6 +66,9 @@
 	<string name="AgentLostConnection">
 		Il y a peut-&#xEA;tre des probl&#xE8;mes techniques dans cette r&#xE9;gion. Veuillez v&#xE9;rifier votre connexion Internet.
 	</string>
+	<string name="LinkHealthStalled">
+		En attente de la r&#xE9;gion ([SECONDS] s) : la connexion est instable
+	</string>
 	<string name="TooltipPerson">
 		Personne
 	</string>
