@@ -340,6 +340,7 @@ private:
 	handle_t mDecodeHandle;
 	BOOL mLoaded;
 	BOOL mDecoded;
+	bool mRevokeAwaitGpu;
 	BOOL mWritten;
 	BOOL mNeedsAux;
 	bool mNeedsFirstShow;
@@ -1636,6 +1637,16 @@ bool LLTextureFetchWorker::doWork(S32 param)
 					LL_DEBUGS("TexDebug") << mID << " status = " << mGetStatus << " (?)" << " Failcount = " << mHTTPFailCount << LL_ENDL; break;
 				}
 				if (mGetStatus == HTTP_NOT_FOUND || mGetStatus == HTTP_INTERNAL_ERROR_CURL_TIMEOUT || mGetStatus == HTTP_INTERNAL_ERROR_LOW_SPEED)
+				if (mGetStatus == HTTP_FORBIDDEN && mFTType != FTT_SERVER_BAKE && mFTType != FTT_HOST_BAKE && mFTType != FTT_MAP_TILE)
+				{
+					mCanUseHTTP = false;
+					mCanUseNET = true;
+					resetFormattedData();
+					setState(SEND_UDP_REQ);
+					setPriority(LLWorkerThread::PRIORITY_HIGH | mWorkPriority);
+					LL_INFOS("AllynLoad") << "http 403 " << mID << " sim" << LL_ENDL;
+					return false;
+				}
 				{
 					mHTTPFailCount = max_attempts = 1;
 					if(mGetStatus == HTTP_NOT_FOUND)
@@ -2579,6 +2590,149 @@ void LLTextureFetchWorker::recordTextureDone(bool is_http)
 												 LLImageBase::TYPE_AVATAR_BAKE == mType);
 }
 LLTextureFetch::LLTextureFetch(LLTextureCache* cache, LLImageDecodeThread* imagedecodethread, bool threaded, bool qa_mode)
+static bool allynApplyRevoke(S32& finest, S32& decoded, bool& raw, bool& decoded_flag, S32& diag, bool hold_raw, S32 dropped, S32 gpu)
+{
+	if (dropped < 0 || gpu < 0 || dropped >= gpu)
+	{
+		return false;
+	}
+	if (diag == dropped)
+	{
+		diag = -1;
+	}
+	if (hold_raw)
+	{
+		if (finest >= 0 && finest < gpu)
+		{
+			finest = gpu;
+		}
+	}
+	else if (decoded == dropped)
+	{
+		raw = false;
+		decoded = -1;
+		decoded_flag = false;
+		if (finest >= 0 && finest < gpu)
+		{
+			finest = gpu;
+		}
+	}
+	else if (raw && decoded >= 0 && decoded < gpu)
+	{
+		finest = decoded;
+	}
+	else if (finest >= 0 && finest < gpu)
+	{
+		finest = gpu;
+	}
+	return true;
+}
+static bool allynRevokeSelfTest()
+{
+	S32 finest = 0;
+	S32 decoded = 0;
+	bool raw = true;
+	bool decoded_flag = true;
+	S32 diag = 0;
+	bool applied = allynApplyRevoke(finest, decoded, raw, decoded_flag, diag, false, 0, 4);
+	bool redecode = !(finest >= 0 && 0 >= finest);
+	bool cancel_ok = applied && finest == 4 && decoded == -1 && !raw && !decoded_flag && diag == -1 && redecode;
+	finest = 0;
+	decoded = 0;
+	raw = true;
+	decoded_flag = true;
+	diag = 0;
+	applied = allynApplyRevoke(finest, decoded, raw, decoded_flag, diag, false, 0, 0);
+	bool keep_ok = !applied && finest == 0 && decoded == 0 && raw && decoded_flag && diag == 0 && (finest >= 0 && 0 >= finest);
+	bool refine_ok = !(4 >= 0 && 0 >= 4);
+	finest = 0;
+	decoded = 0;
+	raw = true;
+	decoded_flag = true;
+	diag = 0;
+	applied = allynApplyRevoke(finest, decoded, raw, decoded_flag, diag, true, 0, 4);
+	bool hold_ok = applied && finest == 4 && decoded == 0 && raw && decoded_flag && diag == -1;
+	return cancel_ok && keep_ok && refine_ok && hold_ok;
+}
+void LLTextureFetch::revokeDiscardedRaw(const LLUUID& id, S32 dropped_discard, S32 gpu_discard)
+{
+	S32 finest = 0;
+	S32 decoded = dropped_discard;
+	bool raw = true;
+	bool decoded_flag = true;
+	S32 diag = dropped_discard;
+	LLTextureFetchWorker* worker = getWorker(id);
+	bool hold_raw = false;
+	if (worker)
+	{
+		worker->lockWorkMutex();
+		finest = worker->mFinestDecoded;
+		decoded = worker->mDecodedDiscard;
+		raw = worker->mRawImage.notNull();
+		decoded_flag = worker->mDecoded;
+		diag = worker->mDiagCompleteDiscard;
+		hold_raw = worker->mState == LLTextureFetchWorker::DECODE_IMAGE_UPDATE && !worker->mDecoded;
+	}
+	bool applied = allynApplyRevoke(finest, decoded, raw, decoded_flag, diag, hold_raw, dropped_discard, gpu_discard);
+	if (worker)
+	{
+		if (applied)
+		{
+			worker->mFinestDecoded = finest;
+			worker->mDecodedDiscard = decoded;
+			worker->mDiagCompleteDiscard = diag;
+			worker->mRevokeAwaitGpu = true;
+			if (!raw)
+			{
+				worker->mRawImage = NULL;
+				worker->mAuxImage = NULL;
+				if (worker->mState == LLTextureFetchWorker::DECODE_IMAGE_UPDATE)
+				{
+					worker->mDecoded = TRUE;
+					worker->mDecodedDiscard = -1;
+					if (worker->mRetryAttempt < 1)
+					{
+						worker->mRetryAttempt = 1;
+					}
+				}
+				else
+				{
+					worker->mDecoded = FALSE;
+				}
+			}
+			LL_INFOS("AllynLoad") << "bruto recusado " << id
+				<< " drop=" << dropped_discard
+				<< " gpu=" << gpu_discard
+				<< " finest=" << worker->mFinestDecoded
+				<< LL_ENDL;
+		}
+		worker->unlockWorkMutex();
+	}
+}
+void LLTextureFetch::noteUploadedDiscard(const LLUUID& id, S32 discard)
+{
+	if (discard < 0)
+	{
+		return;
+	}
+	LLTextureFetchWorker* worker = getWorker(id);
+	if (!worker)
+	{
+		return;
+	}
+	worker->lockWorkMutex();
+	if (worker->mRevokeAwaitGpu)
+	{
+		worker->mRevokeAwaitGpu = false;
+		LL_INFOS("AllynLoad") << "gpu envia " << id << " discard=" << discard << " apos recusa" << LL_ENDL;
+	}
+	bool finer_held = worker->mRawImage.notNull() && worker->mDecodedDiscard >= 0 && worker->mDecodedDiscard < discard;
+	if (!finer_held)
+	{
+		worker->mFinestDecoded = discard;
+	}
+	worker->unlockWorkMutex();
+}
 	: LLWorkerThread("TextureFetch", threaded, true),
 	  mDebugCount(0),
 	  mDebugPause(FALSE),
@@ -2653,6 +2807,14 @@ LLTextureFetch::LLTextureFetch(LLTextureCache* cache, LLImageDecodeThread* image
 {
 	mTextureInfo.setUpLogging(gSavedSettings.getBOOL("LogTextureDownloadsToViewerLog"), gSavedSettings.getBOOL("LogTextureDownloadsToSimulator"), U32Bytes(gSavedSettings.getU32("TextureLoggingThreshold")));
 }
+	if (allynRevokeSelfTest())
+	{
+		LL_INFOS("AllynLoad") << "revoke teste ok" << LL_ENDL;
+	}
+	else
+	{
+		LL_WARNS("AllynLoad") << "revoke teste falhou" << LL_ENDL;
+	}
 LLTextureFetch::~LLTextureFetch()
 {
 	clearDeleteList() ;

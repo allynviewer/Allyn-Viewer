@@ -879,7 +879,10 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
 		image_list_t::iterator curiter = iter++;
 		enditer = iter;
 		LLViewerFetchedTexture *imagep = *curiter;
-		imagep->createTexture();
+		if (!imagep->cancelStaleCreate())
+		{
+			imagep->createTexture();
+		}
 		if (create_timer.getElapsedTimeF32() > max_time)
 		{
 			break;

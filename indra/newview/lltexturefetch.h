@@ -95,6 +95,8 @@ public:
 	void noteGpuOk() { mGpuOk += 1; }
 	void noteGpuFail() { mGpuFail += 1; }
 	void noteGpuSkip() { mGpuSkip += 1; }
+	void revokeDiscardedRaw(const LLUUID& id, S32 dropped_discard, S32 gpu_discard);
+	void noteUploadedDiscard(const LLUUID& id, S32 discard);
 	S32 getHttpSendWaiting() const { return (S32)mHttpSendWaiting; }
 	S32 textureHttpWater() const;
 	bool texturesNeedHttpRoom() const;

@@ -1187,6 +1187,36 @@ void LLViewerFetchedTexture::addToCreateTexture()
 	}
 	return;
 }
+bool LLViewerFetchedTexture::cancelStaleCreate()
+{
+	if (mBoostLevel >= LLGLTexture::BOOST_SCULPTED)
+	{
+		return false;
+	}
+	if (getDiscardLevel() < 0 || !mNeedsCreateTexture || mRawImage.isNull() || !mIsRawImageValid || mRawDiscardLevel < 0)
+	{
+		return false;
+	}
+	if (needsToSaveRawImage() || hasCallbacks())
+	{
+		return false;
+	}
+	if (mDesiredDiscardLevel < mRawDiscardLevel + 2)
+	{
+		return false;
+	}
+	if (LLAppViewer::getTextureFetch())
+	{
+		LLAppViewer::getTextureFetch()->revokeDiscardedRaw(getID(), mRawDiscardLevel, getDiscardLevel());
+	}
+	destroyRawImage();
+	mNeedsCreateTexture = FALSE;
+	if (LLAppViewer::getTextureFetch())
+	{
+		LLAppViewer::getTextureFetch()->noteGpuSkip();
+	}
+	return true;
+}
 BOOL LLViewerFetchedTexture::createTexture(LLImageGL::GLTextureName* usename)
 {
 	if (!mNeedsCreateTexture)
@@ -1284,6 +1314,7 @@ BOOL LLViewerFetchedTexture::createTexture(LLImageGL::GLTextureName* usename)
 	if (LLAppViewer::getTextureFetch())
 	{
 		LLAppViewer::getTextureFetch()->noteGpuReplace();
+		LLAppViewer::getTextureFetch()->noteUploadedDiscard(getID(), mRawDiscardLevel);
 	}
 	notifyAboutCreatingTexture();
 	setActive();
@@ -1407,9 +1438,13 @@ void LLViewerFetchedTexture::processTextureStats()
 		}
 	}
 	S32 shown = getDiscardLevel();
-	if (shown >= 0 && mDesiredDiscardLevel > shown && mBoostLevel < LLGLTexture::BOOST_SCULPTED)
+	if (shown >= 0 && mDesiredDiscardLevel > shown && mBoostLevel < LLGLTexture::BOOST_SCULPTED && mDesiredDiscardLevel < shown + 2)
 	{
 		mDesiredDiscardLevel = (S8)shown;
+	}
+	if (shown >= 0 && mDesiredDiscardLevel < shown)
+	{
+		mFullyLoaded = FALSE;
 	}
 	if(mForceToSaveRawImage && mDesiredSavedRawDiscardLevel >= 0)
 	{
@@ -2836,15 +2871,19 @@ void LLViewerLODTexture::processTextureStats()
 		mDesiredDiscardLevel = llmin(mDesiredDiscardLevel, (S8)mDesiredSavedRawDiscardLevel);
 	}
 	S32 shown = getDiscardLevel();
-	if (shown >= 0 && mDesiredDiscardLevel > shown && mBoostLevel < LLGLTexture::BOOST_SCULPTED)
+	if (shown >= 0 && mDesiredDiscardLevel > shown && mBoostLevel < LLGLTexture::BOOST_SCULPTED && mDesiredDiscardLevel < shown + 2)
 	{
 		mDesiredDiscardLevel = (S8)shown;
+	}
+	else if (shown >= 0 && mDesiredDiscardLevel >= shown + 2 && mBoostLevel < LLGLTexture::BOOST_SCULPTED)
+	{
+		scaleDown();
 	}
 }
 bool LLViewerLODTexture::scaleDown()
 {
 	S32 shown = getDiscardLevel();
-	if(hasGLTexture() && mCachedRawDiscardLevel > shown && mCachedRawDiscardLevel <= mDesiredDiscardLevel && shown < mDesiredDiscardLevel && mCachedRawDiscardLevel <= shown + 2)
+	if(hasGLTexture() && mCachedRawDiscardLevel > shown && mCachedRawDiscardLevel <= mDesiredDiscardLevel && mDesiredDiscardLevel >= shown + 2)
 	{
 		switchToCachedImage();
 #if 0

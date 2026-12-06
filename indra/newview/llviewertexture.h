@@ -258,6 +258,7 @@ public:
 	void setInFastCacheList(bool in_list) { mInFastCacheList = in_list; }
 	bool isInFastCacheList() const { return mInFastCacheList; }
 	BOOL createTexture(LLImageGL::GLTextureName* usename = nullptr);
+	bool cancelStaleCreate();
 	void destroyTexture() ;
 	virtual void processTextureStats() ;
 	F32  calcDecodePriority() ;

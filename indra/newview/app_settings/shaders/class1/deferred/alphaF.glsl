@@ -434,16 +434,27 @@ vec3 allynHolo(vec3 col)
 	float t = allyn_time;
 	float h = clamp(p.z * 0.5 + 0.5, 0.0, 1.0);
 	vec3 tint = allynGrad(h);
-	float lines = max(allynLines(p, n, 0.125), 0.35 * allynLines(p, n, 0.03125));
+	float scan_fw = max(fwidth(p).z / 0.0625, 1e-5);
+	float scan_q = abs(fract(p.z / 0.0625 - 0.5) - 0.5);
+	float scan = (1.0 - smoothstep(scan_fw * 0.5, scan_fw * 1.5, scan_q)) * (1.0 - smoothstep(0.12, 0.35, scan_fw));
+	float lines = max(allynLines(p, n, 0.25), 0.4 * scan);
 	float shimmer = 0.8 + 0.2 * sin(t * 5.0 + allynHash(floor(p / 0.25)) * 6.2831853);
 	float climb = exp(-pow((fract(h - t * 0.45) - 0.5) * 7.0, 2.0));
 	float rim = pow(clamp(length(fwidth(n)) * 1.4, 0.0, 1.0), 2.0);
 	vec3 body = col * 0.08 + tint * (0.035 + 0.05 * climb);
-	return 0.5 * (body + tint * (lines * (1.0 + 1.6 * climb) * shimmer + rim * 0.6));
+	if (lines < 0.2)
+	{
+		if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > 0.05)
+		{
+			discard;
+		}
+	}
+	return body + tint * (lines * (1.0 + 1.6 * climb) * shimmer + rim * 0.6);
 }
 vec4 allynShade(vec4 c)
 {
 	c.rgb = allynHolo(c.rgb);
+	c.a = 0.05;
 	return c;
 }
 vec4 allynApply(vec4 c)
@@ -471,7 +482,7 @@ void main()
 #endif
 
 #ifdef IS_AVATAR_SKIN
-	if(final_alpha < minimum_alpha)
+	if ((allyn_loading - (allyn_loading / 2) * 2) == 0 && final_alpha < minimum_alpha)
 	{
 		discard;
 	}

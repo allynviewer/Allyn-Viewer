@@ -42,7 +42,17 @@ vec2 encode_normal(vec3 n);
 void main() 
 {
 	vec4 col = diffuseLookup(vary_texcoord0.xy) * vertex_color;
-	
+
+#if HAS_DIFFUSE_LOOKUP
+	if (allynHere())
+	{
+		if (allyn_src_a * vertex_color.a < minimum_alpha)
+		{
+			discard;
+		}
+	}
+	else
+#endif
 	if (col.a < minimum_alpha)
 	{
 		discard;
