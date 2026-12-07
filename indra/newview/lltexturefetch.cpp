@@ -186,42 +186,6 @@ public:
 	}
 	void setCanUseHTTP(bool can_use_http) { mCanUseHTTP = can_use_http; }
 	bool getCanUseHTTP() const { return mCanUseHTTP; }
-	void classifyLoad(S32& kind, S32& stage) const
-	{
-		kind = 0;
-		if (mFTType == FTT_SERVER_BAKE) kind = 1;
-		else if (mFTType == FTT_HOST_BAKE) kind = 2;
-		else if (mFTType == FTT_MAP_TILE) kind = 3;
-		stage = 0;
-		switch (mState)
-		{
-		case LOAD_FROM_TEXTURE_CACHE:
-		case CACHE_POST:
-			stage = 1;
-			break;
-		case SEND_HTTP_REQ:
-			stage = 2;
-			break;
-		case WAIT_HTTP_REQ:
-			stage = 3;
-			break;
-		case DECODE_IMAGE:
-		case DECODE_IMAGE_UPDATE:
-			stage = 4;
-			break;
-		case LOAD_FROM_SIMULATOR:
-		case SEND_UDP_REQ:
-		case WAIT_UDP_REQ:
-			stage = 5;
-			break;
-		case WRITE_TO_CACHE:
-		case WAIT_ON_WRITE:
-			stage = 6;
-			break;
-		default:
-			break;
-		}
-	}
 	LLTextureFetch & getFetcher() { return *mFetcher; }
 protected:
 	LLTextureFetchWorker(LLTextureFetch* fetcher, FTType f_type,
@@ -254,18 +218,6 @@ private:
 	void rankDecodeQueue();
 	void beginDecode();
 	void endDecode();
-	void diagDecode(U32 bit, const char* event, S32 pedido, S32 efetivo, F32 seconds);
-	enum
-	{
-		DIAG_FIRST = 1u,
-		DIAG_BAKE = 2u,
-		DIAG_COARSE = 4u,
-		DIAG_REFINE = 8u,
-		DIAG_WAIT = 16u,
-		DIAG_PROMOTE = 32u,
-		DIAG_FAIL = 64u,
-		DIAG_FIRST_COMPLETE = 128u
-	};
 	void lockWorkMutex() { mWorkMutex.lock(); }
 	void unlockWorkMutex() { mWorkMutex.unlock(); }
 private:
@@ -352,10 +304,7 @@ private:
 	boost::atomic<bool> mWaitingFirst;
 	boost::atomic<bool> mWaitingFirstComplete;
 	boost::atomic<bool> mWaitingWear;
-	U32 mDiagBits;
 	S32 mDiagCompleteDiscard;
-	S32 mDiagCacheDiscard;
-	LLTimer mDiagDecodeTimer;
 	bool mHttpWaiting;
 	U32 mHttpWaitRank;
 	BOOL mHaveAllData;
@@ -835,9 +784,7 @@ LLTextureFetchWorker::LLTextureFetchWorker(LLTextureFetch* fetcher,
 	  mWaitingFirst(false),
 	  mWaitingFirstComplete(false),
 	  mWaitingWear(false),
-	  mDiagBits(0),
 	  mDiagCompleteDiscard(-2),
-	  mDiagCacheDiscard(-2),
 	  mHttpWaiting(false),
 	  mHttpWaitRank(0),
 	  mHaveAllData(FALSE),
@@ -969,29 +916,6 @@ void LLTextureFetchWorker::releaseFirstWait()
 		}
 	}
 	releaseWearFirst();
-}
-void LLTextureFetchWorker::diagDecode(U32 bit, const char* event, S32 pedido, S32 efetivo, F32 seconds)
-{
-	if (bit != 0 && (mDiagBits & bit) != 0)
-	{
-		return;
-	}
-	if (bit != 0)
-	{
-		mDiagBits |= bit;
-	}
-	LL_INFOS("AllynDecode") << event
-		<< " id=" << mID
-		<< " tipo=" << (S32)mFTType
-		<< " finest=" << mFinestDecoded
-		<< " desired=" << mDesiredDiscard
-		<< " pedido=" << pedido
-		<< " efetivo=" << efetivo
-		<< " voo=" << (S32)mFetcher->mDecodesInFlight
-		<< " espera=" << (S32)mFetcher->mFirstShowWaiting
-		<< " espera_completo=" << (S32)mFetcher->mFirstCompleteWaiting
-		<< " ms=" << (S32)(seconds * 1000.f)
-		<< LL_ENDL;
 }
 void LLTextureFetchWorker::beginDecode()
 {
@@ -1270,11 +1194,6 @@ bool LLTextureFetchWorker::doWork(S32 param)
 					LL_WARNS() << "Unknown URL Type: " << mUrl << LL_ENDL;
 				}
 				mFetcher->mCacheSkipped += 1;
-				U32 skipped = (U32)mFetcher->mCacheSkipped;
-				if (skipped <= 20 || (skipped % 50) == 0)
-				{
-					LL_INFOS("AllynLoad") << "cache pulou " << mID << " tipo=" << (S32)mFTType << " #" << skipped << LL_ENDL;
-				}
 				setPriority(LLWorkerThread::PRIORITY_HIGH | mWorkPriority);
 				setState(SEND_HTTP_REQ);
 			}
@@ -1331,8 +1250,6 @@ bool LLTextureFetchWorker::doWork(S32 param)
 			if (mUrl.compare(0, 7, "file://") == 0)
 			{
 				LL_WARNS(LOG_TXT) << mID << ": abort, failed to load local file " << mUrl << LL_ENDL;
-				LLTextureCache::sReadErrors += 1;
-				LL_INFOS("AllynLoad") << "cache leitura " << mID << " arquivo_local #" << LLTextureCache::sReadErrors << LL_ENDL;
 				return true;
 			}
 			else
@@ -1636,7 +1553,6 @@ bool LLTextureFetchWorker::doWork(S32 param)
 				default:
 					LL_DEBUGS("TexDebug") << mID << " status = " << mGetStatus << " (?)" << " Failcount = " << mHTTPFailCount << LL_ENDL; break;
 				}
-				if (mGetStatus == HTTP_NOT_FOUND || mGetStatus == HTTP_INTERNAL_ERROR_CURL_TIMEOUT || mGetStatus == HTTP_INTERNAL_ERROR_LOW_SPEED)
 				if (mGetStatus == HTTP_FORBIDDEN && mFTType != FTT_SERVER_BAKE && mFTType != FTT_HOST_BAKE && mFTType != FTT_MAP_TILE)
 				{
 					mCanUseHTTP = false;
@@ -1644,9 +1560,9 @@ bool LLTextureFetchWorker::doWork(S32 param)
 					resetFormattedData();
 					setState(SEND_UDP_REQ);
 					setPriority(LLWorkerThread::PRIORITY_HIGH | mWorkPriority);
-					LL_INFOS("AllynLoad") << "http 403 " << mID << " sim" << LL_ENDL;
 					return false;
 				}
+				if (mGetStatus == HTTP_NOT_FOUND || mGetStatus == HTTP_INTERNAL_ERROR_CURL_TIMEOUT || mGetStatus == HTTP_INTERNAL_ERROR_LOW_SPEED)
 				{
 					mHTTPFailCount = max_attempts = 1;
 					if(mGetStatus == HTTP_NOT_FOUND)
@@ -1924,10 +1840,6 @@ bool LLTextureFetchWorker::doWork(S32 param)
 		bool defer_full = refine && discard <= 0 && !mInterface && !promoted;
 		if (slots_full || (wait_priority && !promoted) || defer_full)
 		{
-			if (wait_priority)
-			{
-				diagDecode(DIAG_WAIT, "DECODE_WAIT", discard, -1, 0.f);
-			}
 			mFetcher->mYieldDecode += 1;
 			if (refine)
 			{
@@ -2027,28 +1939,6 @@ bool LLTextureFetchWorker::doWork(S32 param)
 		else if (mFinestDecoded >= 0 && discard == mFinestDecoded)
 		{
 			mFetcher->mSameLevelDecode += 1;
-			LL_WARNS("AllynRefine") << mID << " repeat decode " << discard << LL_ENDL;
-		}
-		mDiagDecodeTimer.reset();
-		if (stage == DECODE_STAGE_FIRST)
-		{
-			diagDecode(DIAG_FIRST, "DECODE_FIRST", discard, discard, 0.f);
-			if (j2c && discard > mDesiredDiscard)
-			{
-				diagDecode(DIAG_COARSE, "DECODE_COARSE", discard, discard, 0.f);
-			}
-		}
-		else if (stage == DECODE_STAGE_FIRST_COMPLETE)
-		{
-			diagDecode(DIAG_FIRST_COMPLETE, "DECODE_FIRST_COMPLETE", discard, discard, 0.f);
-		}
-		else if (stage == DECODE_STAGE_REFINE)
-		{
-			diagDecode(DIAG_REFINE, "DECODE_REFINE", discard, discard, 0.f);
-		}
-		if (avatar_bake)
-		{
-			diagDecode(DIAG_BAKE, "DECODE_BAKE", discard, discard, 0.f);
 		}
 		beginDecode();
 		mFetcher->mDecodeStarted += 1;
@@ -2122,11 +2012,6 @@ bool LLTextureFetchWorker::doWork(S32 param)
 		setState(WAIT_ON_WRITE);
 		++mCacheWriteCount;
 		CacheWriteResponder* responder = new CacheWriteResponder(mFetcher, mID);
-		if (mRawImage.notNull() && mDecodedDiscard >= 0 && mDiagCacheDiscard != mDecodedDiscard)
-		{
-			mDiagCacheDiscard = mDecodedDiscard;
-			diagDecode(0, "DECODE_CACHE", mDecodedDiscard, mDecodedDiscard, 0.f);
-		}
 		mCacheWriteHandle = mFetcher->mTextureCache->writeToCache(mID, cache_priority,
 																  mFormattedImage->getData(), datasize,
 																  mFileSize, responder, mRawImage, mDecodedDiscard);
@@ -2440,11 +2325,6 @@ void LLTextureFetchWorker::callbackCacheWrite(bool success)
 	else
 	{
 		mFetcher->mCacheWriteFail += 1;
-		U32 n = (U32)mFetcher->mCacheWriteFail;
-		if (n <= 20 || (n % 50) == 0)
-		{
-			LL_INFOS("AllynLoad") << "cache gravacao " << mID << " recusada #" << n << LL_ENDL;
-		}
 	}
 	mWritten = TRUE;
 	setPriority(runnablePriority());
@@ -2472,11 +2352,10 @@ void LLTextureFetchWorker::callbackDecoded(bool success, LLImageRaw* raw, LLImag
 		mAuxImage = aux;
 		S32 previous_discard = mFinestDecoded;
 		mDecodedDiscard = mFormattedImage->getDiscardLevel();
-		F32 decode_seconds = mDiagDecodeTimer.getElapsedTimeF32();
+		F32 decode_seconds = 0.f;
 		if (mDiagCompleteDiscard != mDecodedDiscard)
 		{
 			mDiagCompleteDiscard = mDecodedDiscard;
-			diagDecode(0, "DECODE_COMPLETE", mLoadedDiscard, mDecodedDiscard, decode_seconds);
 		}
 		if (mAvatarWear && previous_discard < 0)
 		{
@@ -2518,8 +2397,6 @@ void LLTextureFetchWorker::callbackDecoded(bool success, LLImageRaw* raw, LLImag
 		else if (previous_discard >= 0 && mDecodedDiscard >= previous_discard)
 		{
 			mFetcher->mSameLevelDecode += 1;
-			LL_WARNS("AllynRefine") << mID << " mDecodedDiscard repeat " << mDecodedDiscard
-				<< " previous " << previous_discard << LL_ENDL;
 		}
 		if (mFinestDecoded < 0 || mDecodedDiscard < mFinestDecoded)
 		{
@@ -2540,7 +2417,6 @@ void LLTextureFetchWorker::callbackDecoded(bool success, LLImageRaw* raw, LLImag
 		}
 		removeFromCache();
 		mDecodedDiscard = -1;
-		diagDecode(DIAG_FAIL, "DECODE_COMPLETE", mLoadedDiscard, -1, mDiagDecodeTimer.getElapsedTimeF32());
 	}
 	mDecoded = TRUE;
 	setPriority(runnablePriority());
@@ -2589,7 +2465,6 @@ void LLTextureFetchWorker::recordTextureDone(bool is_http)
 												 is_http,
 												 LLImageBase::TYPE_AVATAR_BAKE == mType);
 }
-LLTextureFetch::LLTextureFetch(LLTextureCache* cache, LLImageDecodeThread* imagedecodethread, bool threaded, bool qa_mode)
 static bool allynApplyRevoke(S32& finest, S32& decoded, bool& raw, bool& decoded_flag, S32& diag, bool hold_raw, S32 dropped, S32 gpu)
 {
 	if (dropped < 0 || gpu < 0 || dropped >= gpu)
@@ -2626,33 +2501,6 @@ static bool allynApplyRevoke(S32& finest, S32& decoded, bool& raw, bool& decoded
 		finest = gpu;
 	}
 	return true;
-}
-static bool allynRevokeSelfTest()
-{
-	S32 finest = 0;
-	S32 decoded = 0;
-	bool raw = true;
-	bool decoded_flag = true;
-	S32 diag = 0;
-	bool applied = allynApplyRevoke(finest, decoded, raw, decoded_flag, diag, false, 0, 4);
-	bool redecode = !(finest >= 0 && 0 >= finest);
-	bool cancel_ok = applied && finest == 4 && decoded == -1 && !raw && !decoded_flag && diag == -1 && redecode;
-	finest = 0;
-	decoded = 0;
-	raw = true;
-	decoded_flag = true;
-	diag = 0;
-	applied = allynApplyRevoke(finest, decoded, raw, decoded_flag, diag, false, 0, 0);
-	bool keep_ok = !applied && finest == 0 && decoded == 0 && raw && decoded_flag && diag == 0 && (finest >= 0 && 0 >= finest);
-	bool refine_ok = !(4 >= 0 && 0 >= 4);
-	finest = 0;
-	decoded = 0;
-	raw = true;
-	decoded_flag = true;
-	diag = 0;
-	applied = allynApplyRevoke(finest, decoded, raw, decoded_flag, diag, true, 0, 4);
-	bool hold_ok = applied && finest == 4 && decoded == 0 && raw && decoded_flag && diag == -1;
-	return cancel_ok && keep_ok && refine_ok && hold_ok;
 }
 void LLTextureFetch::revokeDiscardedRaw(const LLUUID& id, S32 dropped_discard, S32 gpu_discard)
 {
@@ -2700,11 +2548,6 @@ void LLTextureFetch::revokeDiscardedRaw(const LLUUID& id, S32 dropped_discard, S
 					worker->mDecoded = FALSE;
 				}
 			}
-			LL_INFOS("AllynLoad") << "bruto recusado " << id
-				<< " drop=" << dropped_discard
-				<< " gpu=" << gpu_discard
-				<< " finest=" << worker->mFinestDecoded
-				<< LL_ENDL;
 		}
 		worker->unlockWorkMutex();
 	}
@@ -2724,7 +2567,6 @@ void LLTextureFetch::noteUploadedDiscard(const LLUUID& id, S32 discard)
 	if (worker->mRevokeAwaitGpu)
 	{
 		worker->mRevokeAwaitGpu = false;
-		LL_INFOS("AllynLoad") << "gpu envia " << id << " discard=" << discard << " apos recusa" << LL_ENDL;
 	}
 	bool finer_held = worker->mRawImage.notNull() && worker->mDecodedDiscard >= 0 && worker->mDecodedDiscard < discard;
 	if (!finer_held)
@@ -2733,6 +2575,7 @@ void LLTextureFetch::noteUploadedDiscard(const LLUUID& id, S32 discard)
 	}
 	worker->unlockWorkMutex();
 }
+LLTextureFetch::LLTextureFetch(LLTextureCache* cache, LLImageDecodeThread* imagedecodethread, bool threaded, bool qa_mode)
 	: LLWorkerThread("TextureFetch", threaded, true),
 	  mDebugCount(0),
 	  mDebugPause(FALSE),
@@ -2807,14 +2650,6 @@ void LLTextureFetch::noteUploadedDiscard(const LLUUID& id, S32 discard)
 {
 	mTextureInfo.setUpLogging(gSavedSettings.getBOOL("LogTextureDownloadsToViewerLog"), gSavedSettings.getBOOL("LogTextureDownloadsToSimulator"), U32Bytes(gSavedSettings.getU32("TextureLoggingThreshold")));
 }
-	if (allynRevokeSelfTest())
-	{
-		LL_INFOS("AllynLoad") << "revoke teste ok" << LL_ENDL;
-	}
-	else
-	{
-		LL_WARNS("AllynLoad") << "revoke teste falhou" << LL_ENDL;
-	}
 LLTextureFetch::~LLTextureFetch()
 {
 	clearDeleteList() ;
@@ -3298,279 +3133,6 @@ S32 LLTextureFetch::getPending()
 	unlockData();
 	return res;
 }
-void LLTextureFetch::logLoadPulse()
-{
-	S32 bom = 0;
-	S32 host = 0;
-	S32 mapa = 0;
-	S32 cena = 0;
-	S32 cache = 0;
-	S32 espera = 0;
-	S32 voo = 0;
-	S32 decode = 0;
-	S32 udp = 0;
-	S32 disco = 0;
-	S32 outra = 0;
-	S32 dec_roupa = 0;
-	S32 dec_mundo = 0;
-	S32 dec_first = 0;
-	S32 dec_refine = 0;
-	S32 dec_ativo = 0;
-	S32 dec_vazio = 0;
-	S32 roupa_foco = 0;
-	S32 roupa_16 = 0;
-	S32 roupa_dd = 0;
-	S32 roupa_longe = 0;
-	S32 roupa_sem = 0;
-	S32 roupa_eu = 0;
-	S32 roupa_corte = 0;
-	F32 roupa_espera = 0.f;
-	F32 draw = gAgentCamera.mDrawDistance;
-	if (!(draw > 1.f))
-	{
-		draw = 64.f;
-	}
-	lockQueue();
-	for (map_t::iterator it = mRequestMap.begin(); it != mRequestMap.end(); ++it)
-	{
-		LLTextureFetchWorker* worker = it->second;
-		if (!worker)
-		{
-			continue;
-		}
-		S32 kind = 0;
-		S32 stage = 0;
-		worker->classifyLoad(kind, stage);
-		if (kind == 1) ++bom;
-		else if (kind == 2) ++host;
-		else if (kind == 3) ++mapa;
-		else ++cena;
-		if (stage == 1) ++cache;
-		else if (stage == 2) ++espera;
-		else if (stage == 3) ++voo;
-		else if (stage == 4)
-		{
-			++decode;
-			if (worker->mAvatarWear)
-			{
-				++dec_roupa;
-			}
-			else
-			{
-				++dec_mundo;
-			}
-			if (worker->mDecodeActive)
-			{
-				++dec_ativo;
-			}
-			if (worker->mFormattedImage.isNull() || worker->mFormattedImage->getDataSize() <= 0)
-			{
-				++dec_vazio;
-			}
-			else if (worker->mFinestDecoded < 0)
-			{
-				++dec_first;
-			}
-			else
-			{
-				++dec_refine;
-			}
-		}
-		else if (stage == 5) ++udp;
-		else if (stage == 6) ++disco;
-		else ++outra;
-		if (worker->mWaitingWear)
-		{
-			F32 dist = worker->mPriorityDistance;
-			bool zoom = dist >= 0.f && dist < 0.05f;
-			bool first_image = worker->mFinestDecoded < 0;
-			if (worker->mUrgent)
-			{
-				++roupa_eu;
-			}
-			if (dist < 0.f)
-			{
-				++roupa_sem;
-			}
-			else if (zoom)
-			{
-				++roupa_foco;
-			}
-			else if (dist < 16.f)
-			{
-				++roupa_16;
-			}
-			else if (dist <= draw)
-			{
-				++roupa_dd;
-			}
-			else
-			{
-				++roupa_longe;
-			}
-			if (worker->mInterface || (worker->mUrgent && first_image) || ((zoom || (dist >= 0.f && dist < 16.f)) && first_image))
-			{
-				++roupa_corte;
-			}
-			roupa_espera += worker->mRequestedTimer.getElapsedTimeF32();
-		}
-	}
-	const S32 total = (S32)mRequestMap.size();
-	unlockQueue();
-	const S32 http = getNumHTTPRequests();
-	S32 malha_aberta = 0;
-	for (S32 lod = 0; lod < 4; ++lod)
-	{
-		malha_aberta += (S32)gMeshRepo.mLoadingMeshes[lod].size();
-	}
-	S32 avatares = 0;
-	S32 malha_sem = 0;
-	const S32 objetos = gObjectList.getNumObjects();
-	for (S32 i = 0; i < objetos; ++i)
-	{
-		LLViewerObject* obj = gObjectList.getObject(i);
-		if (!obj)
-		{
-			continue;
-		}
-		if (obj->isAvatar())
-		{
-			++avatares;
-		}
-		if (obj->getPCode() != LL_PCODE_VOLUME)
-		{
-			continue;
-		}
-		LLVOVolume* vol = (LLVOVolume*)obj;
-		if (!vol->isMesh())
-		{
-			continue;
-		}
-		LLVolume* volume = vol->getVolume();
-		if (!volume || !volume->isMeshAssetLoaded())
-		{
-			++malha_sem;
-		}
-	}
-	LL_INFOS("AllynLoad") << "fila"
-		<< " texturas=" << total
-		<< " http=" << http << "/" << textureHttpWater()
-		<< " bom=" << bom
-		<< " host=" << host
-		<< " mapa=" << mapa
-		<< " cena=" << cena
-		<< " cache=" << cache
-		<< " espera=" << espera
-		<< " http_esp=" << (S32)mHttpSendWaiting
-		<< " http_bloq_mundo=" << (U32)mHttpBlockWorld
-		<< " voo=" << voo
-		<< " decode=" << decode
-		<< " dec_roupa=" << dec_roupa
-		<< " dec_mundo=" << dec_mundo
-		<< " dec_first=" << dec_first
-		<< " dec_refine=" << dec_refine
-		<< " dec_ativo=" << dec_ativo
-		<< " dec_vazio=" << dec_vazio
-		<< " cede_dec=" << (U32)mYieldDecode
-		<< " cede_vaga=" << (U32)mYieldSlot
-		<< " cede_espera=" << (U32)mYieldWait
-		<< " cede_full=" << (U32)mYieldFull
-		<< " cede_fundo=" << (U32)mYieldLow
-		<< " cede_rank=" << (U32)mYieldRank
-		<< " decode_ini=" << (U32)mDecodeStarted
-		<< " mesmo_nivel=" << (U32)mSameLevelSkip
-		<< " udp=" << udp
-		<< " disco=" << disco
-		<< " outra=" << outra
-		<< " mb=" << (F32)getHttpTextureBytes() / 1000000.f
-		<< " ok=" << getHttpOkCount()
-		<< " parcial=" << getHttpPartialCount()
-		<< " proibido=" << getHttpForbiddenCount()
-		<< " sumiu=" << getHttpNotFoundCount()
-		<< " falha=" << getHttpOtherFailCount()
-		<< " primeiro=" << (S32)mFirstShowWaiting
-		<< " primeiro_completo=" << (S32)mFirstCompleteWaiting
-		<< " primeiro_roupa=" << (S32)mWearFirstWaiting
-		<< " roupa_foco=" << roupa_foco
-		<< " roupa_16=" << roupa_16
-		<< " roupa_dd=" << roupa_dd
-		<< " roupa_longe=" << roupa_longe
-		<< " roupa_sem=" << roupa_sem
-		<< " roupa_eu=" << roupa_eu
-		<< " roupa_corte=" << roupa_corte
-		<< " roupa_espera_ms=" << (roupa_foco + roupa_16 + roupa_dd + roupa_longe + roupa_sem > 0 ? (U32)(roupa_espera * 1000.f / (F32)(roupa_foco + roupa_16 + roupa_dd + roupa_longe + roupa_sem)) : 0)
-		<< " roupa_first_n=" << (U32)mWearFirstCount
-		<< " roupa_first_med_ms=" << ((U32)mWearFirstCount > 0 ? (U32)mWearFirstMsSum / (U32)mWearFirstCount : 0)
-		<< " roupa_first_b0=" << (U32)mWearFirstBucket0
-		<< " roupa_first_b1=" << (U32)mWearFirstBucket1
-		<< " roupa_first_b2=" << (U32)mWearFirstBucket2
-		<< " roupa_first_b3=" << (U32)mWearFirstBucket3
-		<< " completo_n=" << (U32)mFirstCompleteStarted
-		<< " completo_ok=" << (U32)mFirstCompleteDecoded
-		<< " refine_n=" << (U32)mRefineStarted
-		<< " refine_ok=" << (U32)mRefineDecoded
-		<< " refine_full=" << (U32)mRefineFull
-		<< " refine_cede=" << (U32)mRefineYield
-		<< " refine_com_first=" << (U32)mRefineWhileFirst
-		<< " refine_com_completo=" << (U32)mRefineWhileComplete
-		<< " refine_wear_while_world_first=" << (U32)mRefineWearWhileWorldFirst
-		<< " starve_skip=" << (U32)mRefineStarveSkip
-		<< " starve_promove=" << (U32)mStarvationPromote
-		<< " decodes=" << (S32)mDecodesInFlight
-		<< " promove_eu=" << (U32)mWakeDecodeSelf
-		<< " promove_roupa=" << (U32)mWakeDecodeWear
-		<< " promove_mundo=" << (U32)mWakeDecodeWorld
-		<< " malha_http=" << LLMeshRepository::sHTTPRequestCount
-		<< " malha_mb=" << (F32)LLMeshRepository::sBytesReceived / 1000000.f
-		<< " malha_lod=" << LLMeshRepository::sLODPending
-		<< " malha_proc=" << LLMeshRepository::sLODProcessing
-		<< " malha_fila=" << (S32)gMeshRepo.mPendingRequests.size()
-		<< " pele_fila=" << (S32)gMeshRepo.mPendingSkinRequests.size()
-		<< " malha_aberta=" << malha_aberta
-		<< " pele_erro=" << LLMeshRepository::sSkinParseErrors
-		<< " pele_pedida=" << LLMeshRepository::sSkinSent
-		<< " cedeu=" << LLMeshRepository::sYieldToTexture
-		<< " rank_tex=" << (U32)AllynAssetRank::textureWaitRank()
-		<< " rank_malha=" << (U32)AllynAssetRank::meshWaitRank()
-		<< " rank_porta=" << (U32)AllynAssetRank::meshGateRank()
-		<< " avatares=" << avatares
-		<< " objetos=" << objetos
-		<< " malha_sem=" << malha_sem
-		<< " cache_uso=" << (U32)mCacheServed
-		<< " cache_parcial=" << (U32)mCachePartial
-		<< " cache_miss=" << (U32)mCacheMiss
-		<< " cache_pulou=" << (U32)mCacheSkipped
-		<< " grava_ok=" << (U32)mCacheWriteOk
-		<< " grava_falha=" << (U32)mCacheWriteFail
-		<< " leitura_erro=" << LLTextureCache::sReadErrors
-		<< " gravacao_erro=" << LLTextureCache::sWriteErrors
-		<< " rapido_uso=" << LLTextureCache::sFastHits
-		<< " rapido_vazio=" << LLTextureCache::sFastMisses
-		<< " rapido_ruim=" << LLTextureCache::sFastBad
-		<< " aceita=" << (U32)mViewerAccept
-		<< " gpu=" << (U32)mGpuReplace
-		<< " gpu_ok=" << (U32)mGpuOk
-		<< " gpu_falha=" << (U32)mGpuFail
-		<< " gpu_pula=" << (U32)mGpuSkip
-		<< " gpu_fila=" << (S32)gTextureList.mCreateTextureList.size()
-		<< " cede_aprov=" << (U32)mYieldApprove
-		<< (espera > 0 && http >= 24 ? " teto" : "")
-		<< (udp > 0 ? " udp_aberto" : "")
-		<< LL_ENDL;
-	const U32 gpu_fila = (U32)gTextureList.mCreateTextureList.size();
-	if (gpu_fila >= 50u || (U32)mGpuFail > 0)
-	{
-		LL_INFOS("AllynGpu") << "upload fila=" << gpu_fila
-			<< " ok=" << (U32)mGpuOk
-			<< " falha=" << (U32)mGpuFail
-			<< " pula=" << (U32)mGpuSkip
-			<< " tentativa=" << (U32)mGpuReplace
-			<< " aceita=" << (U32)mViewerAccept
-			<< " decode_estado=" << decode
-			<< " decodes=" << (S32)mDecodesInFlight
-			<< LL_ENDL;
-	}
-}
 bool LLTextureFetch::runCondition()
 {
 	bool have_no_commands(false);
@@ -3909,7 +3471,6 @@ void LLTextureFetch::serviceWaits()
 	for (S32 i = 0; i < decode_count; ++i)
 	{
 		LLTextureFetchWorker* promoted = decode_workers[i];
-		promoted->diagDecode(LLTextureFetchWorker::DIAG_PROMOTE, "DECODE_PROMOTE", promoted->mLoadedDiscard, -1, 0.f);
 		promoted->setPriority(LLWorkerThread::PRIORITY_HIGH | promoted->mWorkPriority);
 		mWakeDecode += 1;
 		if (promoted->mFinestDecoded >= 0 && promoted->mHaveAllData)

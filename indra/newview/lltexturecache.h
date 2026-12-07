@@ -188,11 +188,6 @@ private:
 	static U32 sCacheMaxEntries;
 	static S64 sCacheMaxTexturesSize;
 public:
-	static U32 sReadErrors;
-	static U32 sWriteErrors;
-	static U32 sFastHits;
-	static U32 sFastMisses;
-	static U32 sFastBad;
 };
 extern const S32 TEXTURE_CACHE_ENTRY_SIZE;
 extern const S32 TEXTURE_FAST_CACHE_ENTRY_SIZE;

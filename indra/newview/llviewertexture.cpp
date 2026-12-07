@@ -1082,7 +1082,6 @@ void LLViewerFetchedTexture::loadFromFastCache()
 	LLPointer<LLImageRaw> cached = LLAppViewer::getTextureCache()->readFromFastCache(getID(), discard);
 	if (cached.isNull())
 	{
-		LLTextureCache::sFastMisses += 1;
 		return;
 	}
 	mRawImage = cached;
@@ -1092,18 +1091,11 @@ void LLViewerFetchedTexture::loadFromFastCache()
 	setTexelsPerImage();
 	if (mFullWidth > MAX_IMAGE_SIZE || mFullHeight > MAX_IMAGE_SIZE)
 	{
-		LLTextureCache::sFastBad += 1;
-		U32 n = LLTextureCache::sFastBad;
-		if (n <= 20 || (n % 50) == 0)
-		{
-			LL_INFOS("AllynLoad") << "cache rapido " << getID() << " grande #" << n << LL_ENDL;
-		}
 		destroyRawImage();
 		setIsMissingAsset();
 		mRawDiscardLevel = INVALID_DISCARD_LEVEL;
 		return;
 	}
-	LLTextureCache::sFastHits += 1;
 	mRequestedDiscardLevel = mDesiredDiscardLevel + 1;
 	mIsRawImageValid = TRUE;
 	addToCreateTexture();

@@ -698,17 +698,6 @@ void LLViewerTextureList::updateImages(F32 max_time)
 	{
 		return;
 	}
-	{
-		static F32 allyn_pulse = 0.f;
-		if (gFrameTimeSeconds - allyn_pulse >= 10.f)
-		{
-			allyn_pulse = gFrameTimeSeconds;
-			if (LLAppViewer::getTextureFetch())
-			{
-				LLAppViewer::getTextureFetch()->logLoadPulse();
-			}
-		}
-	}
 	S64 global_raw_memory;
 	{
 		global_raw_memory = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);

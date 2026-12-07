@@ -493,9 +493,6 @@ public:
 	typedef absl::node_hash_map<LLUUID, LLMeshSkinInfo> skin_map;
 	skin_map mSkinMap;
 	uuid_set_t mUnavailableSkins;
-	std::map<LLUUID, U32> mSkinTraceRequests;
-	uuid_set_t mSkinTraceFailedSeen;
-	uuid_set_t mSkinTraceUnavailableReported;
 	typedef std::map<LLUUID, LLModel::Decomposition*> decomposition_map;
 	decomposition_map mDecompositionMap;
 	LLMutex*					mMeshMutex;

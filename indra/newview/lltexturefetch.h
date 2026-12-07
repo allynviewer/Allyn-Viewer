@@ -102,7 +102,6 @@ public:
 	bool texturesNeedHttpRoom() const;
 	bool deferFinerFetch() const;
     S32 getPending();
-	void logLoadPulse();
 	void lockQueue() { mQueueMutex.lock(); }
 	void unlockQueue() { mQueueMutex.unlock(); }
 	LLTextureFetchWorker* getWorker(const LLUUID& id);

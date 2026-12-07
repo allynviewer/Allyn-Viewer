@@ -6,6 +6,7 @@
  * $LicenseInfo:firstyear=2006&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -110,6 +111,8 @@ namespace {
 		virtual void recordMessage(LLError::ELevel level,
 									const std::string& message)
 		{
+			if (level < LLError::LEVEL_WARN)
+				return;
 			mFile << message << std::endl;
 		}
 	private:
@@ -1217,13 +1220,13 @@ namespace LLError
        }
        if(sIndex > 0)
        {
-           LL_INFOS() << " ************* PRINT OUT LL CALL STACKS ************* " << LL_ENDL;
+           LL_WARNS() << " ************* PRINT OUT LL CALL STACKS ************* " << LL_ENDL;
            while(sIndex > 0)
            {
 			   sIndex-- ;
-               LL_INFOS() << sBuffer[sIndex] << LL_ENDL;
+               LL_WARNS() << sBuffer[sIndex] << LL_ENDL;
            }
-           LL_INFOS() << " *************** END OF LL CALL STACKS *************** " << LL_ENDL;
+           LL_WARNS() << " *************** END OF LL CALL STACKS *************** " << LL_ENDL;
        }
 	   if(sBuffer != NULL)
 	   {

@@ -1376,29 +1376,6 @@ void LLVOVolume::updateVisualComplexity()
 }
 void LLVOVolume::notifyMeshLoaded()
 {
-	if (isAttachment() && !isHUDAttachment() && isMesh())
-	{
-		LLUUID mesh_id;
-		S32 lod = getLOD();
-		LLVolume* volume = getVolume();
-		if (volume)
-		{
-			mesh_id = volume->getParams().getSculptID();
-		}
-		LLVOAvatar* av = getAvatar();
-		if (!av)
-		{
-			av = getAvatarAncestor();
-		}
-		LL_INFOS("AttachTrace") << "[ATTACH_TRACE]"
-			<< " avatar_id=" << (av ? av->getID() : LLUUID::null)
-			<< " object_id=" << getID()
-			<< " mesh_id=" << mesh_id
-			<< " event=gpu_rebuild_marked"
-			<< " lod=" << lod
-			<< " geom=loaded"
-			<< LL_ENDL;
-	}
 	mSculptChanged = TRUE;
 	gPipeline.markRebuild(mDrawable, LLDrawable::REBUILD_GEOMETRY, TRUE);
     if (getAvatar() && !isAnimatedObject())

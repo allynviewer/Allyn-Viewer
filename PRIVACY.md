@@ -20,7 +20,7 @@ AI translation is off by default. If you enable it and enter your own API key, t
 
 Settings, cache, and chat logs stay on your computer (including `%APPDATA%\AllynViewer\`).
 
-Crash reports default to Always send (Preferences → General → Crash reports). After a crash, the next launch can post a report to `https://allynviewer.discloud.app/api/crash` when that setting is Always send. The report contains the viewer channel, version, and build, the crash event, how long the session ran, the operating system, CPU, RAM, graphics card, OpenGL version, a short reason, and an excerpt of the session log. Before sending, the viewer drops lines that look like passwords, sessions, or login, and it redacts e-mail addresses, IPv4 addresses, and the local account folder name. Choose Never send to stop this. You can still attach a log to a GitHub issue yourself.
+Crash reports default to Always send (Preferences → General → Crash reports). After a crash, the next launch can post a report to `https://allynviewer.discloud.app/api/crash` when that setting is Always send. The report contains the viewer channel, version, and build, the crash event, how long the session ran, the operating system, CPU, RAM, graphics card, OpenGL version, a short reason, and the warnings, errors, and call stack recorded for that session. Before sending, the viewer drops lines that look like passwords, sessions, or login, and it redacts e-mail addresses, IPv4 addresses, and the local account folder name. Choose Never send to stop this. You can still attach a log to a GitHub issue yourself.
 
 ## What we do not collect
 

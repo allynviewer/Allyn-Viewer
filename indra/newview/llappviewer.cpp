@@ -2069,9 +2069,10 @@ void LLAppViewer::writeSystemInfo()
 }
 void LLAppViewer::handleViewerCrash()
 {
-	LL_INFOS("CRASHREPORT") << "Handle viewer crash entry." << LL_ENDL;
-	LL_INFOS("CRASHREPORT") << "Last render pool type: " << LLPipeline::sCurRenderPoolType << LL_ENDL ;
+	LL_WARNS("CRASHREPORT") << "Handle viewer crash entry." << LL_ENDL;
+	LL_WARNS("CRASHREPORT") << "Last render pool type: " << LLPipeline::sCurRenderPoolType << LL_ENDL ;
 	LLMemory::logMemoryInfo(true) ;
+	LL_WARNS("CRASHREPORT") << "Allocated memory (KB): " << LLMemory::getAllocatedMemKB() << " available (KB): " << LLMemory::getAvailableMemKB() << LL_ENDL;
 	LLError::LLCallStacks::print();
 	LLAppViewer* pApp = LLAppViewer::instance();
 	if (pApp->beingDebugged())

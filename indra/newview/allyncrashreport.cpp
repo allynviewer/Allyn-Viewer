@@ -177,6 +177,8 @@ namespace
 
 	bool linhaDescartada(const std::string& baixo)
 	{
+		if (contem(baixo, " info:") || contem(baixo, " debug:"))
+			return true;
 		const char* agulhas[] = {
 			"password", "passwd", "secret", "authorization", "session",
 			"logging in", "from_id", "give_money", "<password", "xmlrpc",
