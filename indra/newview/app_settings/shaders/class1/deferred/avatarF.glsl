@@ -50,11 +50,8 @@ vec3 allynGrad(float g)
 	float u = clamp(g, 0.0, 1.0);
 	float s = u * u * (3.0 - 2.0 * u);
 	vec3 purple = vec3(0.50, 0.11, 0.84);
-	vec3 gold = vec3(0.95, 0.71, 0.26);
-	vec3 mid = mix(purple, gold, 0.5);
-	mid = mix(mid, vec3(0.58, 0.34, 0.46), 0.28);
-	vec3 c = mix(purple, mid, smoothstep(0.12, 0.62, s));
-	return mix(c, gold, smoothstep(0.38, 0.88, s));
+	vec3 sky = vec3(0.529, 0.808, 0.922);
+	return mix(purple, sky, s);
 }
 float allynHash(vec3 p)
 {
@@ -85,7 +82,7 @@ vec3 allynHoloCore(vec3 col, vec3 fw)
 	vec3 v = normalize(allyn_cam - p);
 	float rim = clamp(1.0 - abs(dot(n, v)), 0.0, 1.0);
 	rim = rim * rim * rim;
-	vec3 body = col * 0.08 + tint * (0.035 + 0.05 * climb);
+	vec3 body = col * 0.05 + tint * (0.022 + 0.032 * climb);
 	return body + tint * (lines * (1.0 + 1.6 * climb) * shimmer + rim * 0.6);
 }
 vec3 allynHolo(vec3 col)

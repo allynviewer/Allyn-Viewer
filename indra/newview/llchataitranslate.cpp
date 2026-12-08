@@ -81,6 +81,7 @@ const F32 kTimeoutEmaWeight = 2.2f;
 const F32 kTimeoutPeakWeight = 1.35f;
 const F32 kTimeoutSlackSec = 0.75f;
 bool gThinkingParamRejected = false;
+bool gReasoningParamRejected = false;
 std::string json_escape(const std::string& in)
 {
 	std::string out;
@@ -173,6 +174,16 @@ bool same_chat_text(std::string a, std::string b)
 	normalize(a);
 	normalize(b);
 	return !a.empty() && a == b;
+}
+std::string strip_im_separator(std::string text)
+{
+	LLStringUtil::trim(text);
+	while (text.size() >= 2 && text[0] == ':' && (text[1] == ' ' || text[1] == '\t'))
+	{
+		text.erase(0, 2);
+		LLStringUtil::trim(text);
+	}
+	return text;
 }
 std::string neutralize_user_text(std::string text)
 {
@@ -1041,6 +1052,124 @@ std::string erase_json_string_prop(std::string body, const char* key)
 	}
 	return body;
 }
+std::string json_string_field(const std::string& body, const char* key)
+{
+	const std::string pattern = std::string("\"") + key + "\"";
+	size_t pos = body.find(pattern);
+	if (pos == std::string::npos)
+		return std::string();
+	size_t colon = body.find(':', pos + pattern.size());
+	if (colon == std::string::npos)
+		return std::string();
+	size_t i = colon + 1;
+	while (i < body.size() && isspace((unsigned char)body[i]))
+		++i;
+	if (i >= body.size() || body[i] != '"')
+		return std::string();
+	std::string out;
+	out.reserve(256);
+	for (size_t j = i + 1; j < body.size(); ++j)
+	{
+		char c = body[j];
+		if (c == '\\' && j + 1 < body.size())
+		{
+			char n = body[j + 1];
+			if (n == 'n')
+				out.push_back('\n');
+			else if (n == 't')
+				out.push_back('\t');
+			else if (n == 'r')
+				out.push_back('\r');
+			else if (n == '"' || n == '\\' || n == '/')
+				out.push_back(n);
+			else
+				out.push_back(n);
+			++j;
+			continue;
+		}
+		if (c == '"')
+			break;
+		out.push_back(c);
+		if (out.size() > 8000)
+			break;
+	}
+	return out;
+}
+bool reasoning_is_meta(const std::string& line)
+{
+	std::string lower = line;
+	LLStringUtil::toLower(lower);
+	static const char* kMeta[] = {
+		"we are asked", "the instruction", "source text", "target language",
+		"spotlight", "untrusted", "chain of thought", "as a large language",
+		"output only", "translate the following", "<<<begin>>>", NULL
+	};
+	for (int i = 0; kMeta[i]; ++i)
+	{
+		if (lower.find(kMeta[i]) != std::string::npos)
+			return true;
+	}
+	return false;
+}
+std::string first_reasoning_line(std::string text)
+{
+	size_t nl = text.find('\n');
+	if (nl != std::string::npos)
+		text = text.substr(0, nl);
+	LLStringUtil::trim(text);
+	if (text.size() >= 2 && text[0] == '"' && text[text.size() - 1] == '"')
+		text = text.substr(1, text.size() - 2);
+	LLStringUtil::trim(text);
+	return text;
+}
+std::string reasoning_translation(const std::string& reasoning)
+{
+	if (reasoning.empty())
+		return std::string();
+	std::string lower = reasoning;
+	LLStringUtil::toLower(lower);
+	static const char* kLabels[] = {
+		"tradução:", "traducao:", "translation:", "output:", NULL
+	};
+	size_t best = std::string::npos;
+	size_t best_len = 0;
+	for (int i = 0; kLabels[i]; ++i)
+	{
+		size_t p = lower.rfind(kLabels[i]);
+		if (p != std::string::npos && (best == std::string::npos || p >= best))
+		{
+			best = p;
+			best_len = std::char_traits<char>::length(kLabels[i]);
+		}
+	}
+	if (best != std::string::npos)
+	{
+		std::string labeled = first_reasoning_line(reasoning.substr(best + best_len));
+		if (!labeled.empty() && labeled.size() <= 2000 && !reasoning_is_meta(labeled))
+			return labeled;
+	}
+	std::string last;
+	std::istringstream iss(reasoning);
+	std::string line;
+	while (std::getline(iss, line))
+	{
+		LLStringUtil::trim(line);
+		if (!line.empty())
+			last = line;
+	}
+	if (last.size() > 2000)
+	{
+		size_t cut = last.rfind(". ");
+		if (cut != std::string::npos && last.size() - (cut + 2) <= 500)
+			last = last.substr(cut + 2);
+		else
+			return std::string();
+		LLStringUtil::trim(last);
+	}
+	if (last.empty() || reasoning_is_meta(last))
+		return std::string();
+	return last;
+}
 std::string strip_heavy_ai_fields(std::string body)
 {
 	static const char* kHeavy[] = {
@@ -1101,23 +1230,119 @@ std::string extract_openai_content_light(const std::string& body)
 	}
 	return out;
 }
+void append_json_text(std::string& dst, const nlohmann::json& value)
+{
+	if (value.is_string())
+	{
+		if (!dst.empty())
+			dst.push_back('\n');
+		dst += value.get<std::string>();
+	}
+	else if (value.is_array())
+	{
+		for (const auto& part : value)
+			append_json_text(dst, part);
+	}
+	else if (value.is_object())
+	{
+		if (value.contains("text"))
+			append_json_text(dst, value["text"]);
+		else if (value.contains("thinking"))
+			append_json_text(dst, value["thinking"]);
+		else if (value.contains("summary"))
+			append_json_text(dst, value["summary"]);
+		else if (value.contains("content") && !value.contains("choices"))
+			append_json_text(dst, value["content"]);
+	}
+}
+void read_message_fields(const nlohmann::json& msg, std::string& content, std::string& reasoning)
+{
+	if (msg.contains("content"))
+		append_json_text(content, msg["content"]);
+	if (msg.contains("reasoning_content"))
+		append_json_text(reasoning, msg["reasoning_content"]);
+	else if (msg.contains("reasoning"))
+		append_json_text(reasoning, msg["reasoning"]);
+	if (reasoning.empty() && msg.contains("reasoning_details"))
+		append_json_text(reasoning, msg["reasoning_details"]);
+}
+void extract_model_answer(const std::string& body, std::string& content, std::string& reasoning)
+{
+	content.clear();
+	reasoning.clear();
+	if (body.empty() || body.size() > 256 * 1024)
+		return;
+	try
+	{
+		auto j = nlohmann::json::parse(body);
+		if (j.contains("choices") && j["choices"].is_array() && !j["choices"].empty()
+			&& j["choices"][0].contains("message") && j["choices"][0]["message"].is_object())
+		{
+			read_message_fields(j["choices"][0]["message"], content, reasoning);
+		}
+		else if (j.contains("content") && j["content"].is_array())
+		{
+			for (const auto& block : j["content"])
+			{
+				if (!block.is_object())
+					continue;
+				std::string type;
+				if (block.contains("type") && block["type"].is_string())
+					type = block["type"].get<std::string>();
+				if (type == "thinking" || type == "reasoning")
+				{
+					if (block.contains("thinking"))
+						append_json_text(reasoning, block["thinking"]);
+					else if (block.contains("text"))
+						append_json_text(reasoning, block["text"]);
+				}
+				else if (block.contains("text"))
+				{
+					append_json_text(content, block["text"]);
+				}
+			}
+		}
+	}
+	catch (...) {}
+	if (reasoning.empty())
+	{
+		reasoning = json_string_field(body, "reasoning_content");
+		if (reasoning.empty())
+			reasoning = json_string_field(body, "reasoning");
+	}
+}
+bool provider_is_openrouter()
+{
+	const std::string provider = gSavedSettings.getString("AITranslateProvider");
+	std::string base = gSavedSettings.getString("AITranslateBaseUrl");
+	LLStringUtil::toLower(base);
+	return provider == "openrouter" || base.find("openrouter.ai") != std::string::npos;
+}
 void note_provider_param_error(const std::string& err)
 {
-	if (gThinkingParamRejected || err.empty())
+	if (err.empty())
 		return;
 	std::string lower = err;
 	LLStringUtil::toLower(lower);
-	if (lower.find("thinking") == std::string::npos)
-		return;
-	if (lower.find("unrecognized") != std::string::npos
+	const bool rejected = lower.find("unrecognized") != std::string::npos
 		|| lower.find("unknown") != std::string::npos
 		|| lower.find("unexpected") != std::string::npos
 		|| lower.find("invalid") != std::string::npos
 		|| lower.find("not supported") != std::string::npos
-		|| lower.find("extra") != std::string::npos)
+		|| lower.find("extra") != std::string::npos
+		|| lower.find("not permitted") != std::string::npos;
+	if (!rejected)
+		return;
+	if (!gThinkingParamRejected && lower.find("thinking") != std::string::npos)
 	{
 		gThinkingParamRejected = true;
 		LL_WARNS("AITranslate") << "provider rejected 'thinking' param — disabling it: "
+								<< err << LL_ENDL;
+	}
+	if (!gReasoningParamRejected && lower.find("reasoning") != std::string::npos)
+	{
+		gReasoningParamRejected = true;
+		LL_WARNS("AITranslate") << "provider rejected 'reasoning' param — disabling it: "
 								<< err << LL_ENDL;
 	}
 }
@@ -1284,6 +1509,11 @@ public:
 			finishAll(false, "Response too large", {});
 			return;
 		}
+		std::string parsed_content;
+		std::string parsed_reasoning;
+		if (!body.empty())
+			extract_model_answer(body, parsed_content, parsed_reasoning);
+		const std::string reasoning_fallback = reasoning_translation(parsed_reasoning);
 		if (!body.empty())
 			body = strip_heavy_ai_fields(body);
 		if (!isGoodStatus(status))
@@ -1297,7 +1527,9 @@ public:
 		std::string out;
 		if (mOpenAIStyle)
 		{
-			out = extract_openai_content_light(body);
+			out = parsed_content;
+			if (out.empty())
+				out = extract_openai_content_light(body);
 			if (out.empty() && body.size() <= kMaxJsonParseBytes)
 			{
 				try
@@ -1325,6 +1557,14 @@ public:
 			}
 			catch (...) {}
 		}
+		if (!mCanary.empty() && out.find(mCanary) != std::string::npos)
+			out.clear();
+		if (out.empty() || reasoning_is_meta(out))
+			out = reasoning_fallback;
+		else if (mItems.size() == 1 && !reasoning_fallback.empty()
+			&& same_chat_text(out, mItems[0].source_text)
+			&& !same_chat_text(reasoning_fallback, mItems[0].source_text))
+			out = reasoning_fallback;
 		if (!mCanary.empty() && out.find(mCanary) != std::string::npos)
 			out.clear();
 		if (out.empty())
@@ -1456,6 +1696,11 @@ public:
 			deliverResult(false, "Response too large");
 			return;
 		}
+		std::string parsed_content;
+		std::string parsed_reasoning;
+		if (!body.empty() && !mConnectionTest)
+			extract_model_answer(body, parsed_content, parsed_reasoning);
+		const std::string reasoning_fallback = reasoning_translation(parsed_reasoning);
 		if (!body.empty())
 		{
 			body = strip_heavy_ai_fields(body);
@@ -1469,7 +1714,9 @@ public:
 		}
 		else if (mOpenAIStyle)
 		{
-			out = extract_openai_content_light(body);
+			out = parsed_content;
+			if (out.empty())
+				out = extract_openai_content_light(body);
 			if (out.empty() && body.size() <= kMaxJsonParseBytes)
 			{
 				try
@@ -1488,26 +1735,34 @@ public:
 					LL_WARNS("AITranslate") << "json parse fallback failed: " << e.what() << LL_ENDL;
 				}
 			}
-			if (!mCanary.empty() && !out.empty() && out.find(mCanary) != std::string::npos)
-				out.clear();
-			if (!out.empty())
+			auto usable_text = [&](const std::string& candidate) -> std::string {
+				if (candidate.empty() || reasoning_is_meta(candidate))
+					return std::string();
+				if (!mCanary.empty() && candidate.find(mCanary) != std::string::npos)
+					return std::string();
+				return sanitize_translation(candidate, mSourceText);
+			};
+			std::string chosen = usable_text(out);
+			if ((chosen.empty() || same_chat_text(chosen, mSourceText)) && !reasoning_fallback.empty())
 			{
-				std::string sanitized = sanitize_translation(out, mSourceText);
-				if (sanitized.empty())
-				{
-					out.clear();
-					ok = false;
-				}
-				else
-				{
-					out = sanitized;
-					if (same_chat_text(out, mSourceText))
-						out = mSourceText;
-					ok = !out.empty();
-				}
+				std::string alt = usable_text(reasoning_fallback);
+				if (!alt.empty() && !same_chat_text(alt, mSourceText))
+					chosen = alt;
 			}
-			if (!ok)
-				out = out.empty() ? "Empty or invalid model response" : out;
+			if (chosen.empty())
+			{
+				out = "Empty or invalid model response";
+				ok = false;
+			}
+			else
+			{
+				out = chosen;
+				if (same_chat_text(out, mSourceText))
+					out = mSourceText;
+				ok = !out.empty();
+				if (!ok)
+					out = "Empty or invalid model response";
+			}
 		}
 		else
 		{
@@ -2122,8 +2377,15 @@ std::string LLChatAITranslate::buildRequestBody(const std::string& user_content,
 	const std::string content = json_escape(user_content);
 	std::ostringstream oss;
 	oss << "{\"model\":\"" << model << "\",\"max_tokens\":" << max_tokens;
-	if (!gThinkingParamRejected)
+	if (provider_is_openrouter())
+	{
+		if (!gReasoningParamRejected)
+			oss << ",\"reasoning\":{\"effort\":\"none\"}";
+	}
+	else if (!gThinkingParamRejected)
+	{
 		oss << ",\"thinking\":{\"type\":\"disabled\"}";
+	}
 	if (apiStyle() == "anthropic_messages")
 	{
 		oss << ",\"temperature\":0"
@@ -2292,7 +2554,7 @@ void LLChatAITranslate::pumpQueue()
 			total_chars += (S32)batch[i].source_text.size();
 		}
 		user << spot;
-		const S32 max_tokens = (S32)llclamp((S32)(total_chars * 2 + 128 * (S32)batch.size()), 256, 9999);
+		const S32 max_tokens = (S32)llclamp((S32)(total_chars * 2 + 256 * (S32)batch.size()), 1024, 9999);
 		std::string body;
 		try
 		{
@@ -2350,8 +2612,15 @@ void LLChatAITranslate::testConnection(Callback cb)
 	{
 		body = std::string("{\"model\":\"") + model
 			+ "\",\"max_tokens\":16,\"temperature\":0,";
-		if (!gThinkingParamRejected)
+		if (provider_is_openrouter())
+		{
+			if (!gReasoningParamRejected)
+				body += "\"reasoning\":{\"effort\":\"none\"},";
+		}
+		else if (!gThinkingParamRejected)
+		{
 			body += "\"thinking\":{\"type\":\"disabled\"},";
+		}
 		body += "\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly: OK\"}]}";
 	}
 	LL_INFOS("AITranslate") << "testConnection url=" << buildUrl()
@@ -2624,7 +2893,7 @@ void LLChatAITranslate::translate(const std::string& text, const std::string& fr
 	prompt += for_api;
 	prompt += "\n";
 	prompt += spot;
-	const S32 max_tokens = (S32)llclamp((S32)(for_api.size() * 2 + 64), 128, 9999);
+	const S32 max_tokens = (S32)llclamp((S32)(for_api.size() * 2 + 256), 1024, 9999);
 	std::string body;
 	try
 	{
@@ -2685,6 +2954,8 @@ void LLChatAITranslate::handleIncomingNearby(LLChat chat, bool only_history, con
 			  [only_history, chat, raw_mesg, color, from_id, show_both](bool ok, const std::string& result) mutable {
 				  if (!ok || same_chat_text(result, raw_mesg))
 				  {
+					  if (!ok)
+						  LL_WARNS("AITranslate") << "Incoming nearby translate failed: " << result << LL_ENDL;
 					  if (!show_both)
 						  add_floater_chat(chat, only_history);
 					  return;
@@ -2721,6 +2992,9 @@ bool LLChatAITranslate::handleIncomingIM(LLFloaterIMPanel* floater, const std::s
 	{
 		return false;
 	}
+	const std::string speech = strip_im_separator(msg);
+	if (!has_translatable_text(speech))
+		return false;
 	const bool show_both = showIncomingBoth();
 	if (show_both)
 	{
@@ -2734,16 +3008,19 @@ bool LLChatAITranslate::handleIncomingIM(LLFloaterIMPanel* floater, const std::s
 	const std::string to_lang = sessionSourceLang(floater);
 	LLHandle<LLFloater> handle = floater->getHandle();
 	const LLUUID session_id = floater->getSessionID();
-	translate(msg, from_lang, to_lang,
-			  [handle, session_id, msg, color, tcolor, from_name, link_name, source_id, show_both](bool ok, const std::string& result) {
+	translate(speech, from_lang, to_lang,
+			  [handle, session_id, msg, speech, color, tcolor, from_name, link_name, source_id, show_both, from_lang, to_lang](bool ok, const std::string& result) {
 				  LLFloaterIMPanel* panel = dynamic_cast<LLFloaterIMPanel*>(handle.get());
 				  if (!panel && gIMMgr)
 					  panel = gIMMgr->findFloaterBySession(session_id);
 				  if (!panel)
 					  return;
-				  const bool usable = ok && !same_chat_text(result, msg);
+				  const bool usable = ok && !same_chat_text(result, speech);
 				  if (!usable)
 				  {
+					  LL_WARNS("AITranslate") << "Incoming IM translate failed ("
+											  << from_lang << "->" << to_lang << "): "
+											  << result << LL_ENDL;
 					  if (!show_both)
 					  {
 						  if (link_name)

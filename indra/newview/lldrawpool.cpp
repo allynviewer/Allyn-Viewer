@@ -471,27 +471,33 @@ void allynSetLoadingUniform(U32 bits, LLViewerObject* obj)
 	shader->uniform1f(kTime, gFrameTimeSeconds);
 	static const LLStaticHashedString kCam("allyn_cam");
 	static const LLStaticHashedString kSpan("allyn_span");
-	F32 height = 1.f;
+	F32 span_h = 1.f;
 	F32 bottom = -0.5f;
+	F32 cam_h = 1.f;
 	LLVector3 cam = LLViewerCamera::getInstance()->getOrigin();
 	if (obj)
 	{
 		F32 sz = obj->getScale().mV[VZ];
-		height = sz < 0.05f ? 0.05f : sz;
-		LLDrawable* drawable = obj->mDrawable;
-		if (drawable && !drawable->isActive())
+		cam_h = sz < 0.05f ? 0.05f : sz;
+		if (obj->isAvatar())
 		{
-			bottom = obj->getPositionAgent().mV[VZ] - 0.5f * height;
+			bottom = -0.95f;
+			span_h = 1.9f;
 		}
-		else
+		else if (obj->isRiggedMesh())
 		{
-			bottom = -0.5f * height;
-			F32 dist = height < 1.f ? 4.f : height * 4.f;
+			bottom = 0.f;
+			span_h = 1.9f;
+		}
+		LLDrawable* drawable = obj->mDrawable;
+		if (drawable && drawable->isActive())
+		{
+			F32 dist = cam_h < 1.f ? 4.f : cam_h * 4.f;
 			cam.set(0.f, -dist, 0.f);
 		}
 	}
 	shader->uniform3f(kCam, cam.mV[0], cam.mV[1], cam.mV[2]);
-	shader->uniform2f(kSpan, bottom, height);
+	shader->uniform2f(kSpan, bottom, span_h);
 }
 struct AllynLoadState
 {
