@@ -1884,7 +1884,11 @@ void LLChatAITranslate::ensureSessionConfig(LLFloaterIMPanel* panel, bool& enabl
 		target = targetLang();
 		return;
 	}
-	if (getSessionTranslation(key, enabled, source, target, incoming, outgoing))
+	const std::string ks = key.asString();
+	bool manual = false;
+	if (mSessionConfigs.has(ks))
+		manual = mSessionConfigs[ks].has("manual") && mSessionConfigs[ks]["manual"].asBoolean();
+	if (manual && getSessionTranslation(key, enabled, source, target, incoming, outgoing))
 		return;
 	const bool is_group = panel
 		&& (panel->getSessionType() == LLFloaterIMPanel::GROUP_SESSION
@@ -1897,6 +1901,22 @@ void LLChatAITranslate::ensureSessionConfig(LLFloaterIMPanel* panel, bool& enabl
 	target = targetLang();
 	incoming = translateIncoming();
 	outgoing = translateOutgoing();
+	bool changed = !mSessionConfigs.has(ks);
+	if (!changed)
+	{
+		const LLSD& old = mSessionConfigs[ks];
+		const std::string old_source = normalize_lang_code(old["source"].asString());
+		const std::string old_target = normalize_lang_code(old["target"].asString());
+		const bool old_incoming = old.has("incoming") ? old["incoming"].asBoolean() : incoming;
+		const bool old_outgoing = old.has("outgoing") ? old["outgoing"].asBoolean() : outgoing;
+		changed = old["enabled"].asBoolean() != enabled
+			|| old_source != source
+			|| old_target != target
+			|| old_incoming != incoming
+			|| old_outgoing != outgoing;
+	}
+	if (!changed)
+		return;
 	LLSD entry = LLSD::emptyMap();
 	entry["enabled"] = enabled;
 	entry["source"] = source;
@@ -1904,7 +1924,7 @@ void LLChatAITranslate::ensureSessionConfig(LLFloaterIMPanel* panel, bool& enabl
 	entry["incoming"] = incoming;
 	entry["outgoing"] = outgoing;
 	entry["manual"] = false;
-	mSessionConfigs[key.asString()] = entry;
+	mSessionConfigs[ks] = entry;
 	saveSessionConfigs();
 }
 bool LLChatAITranslate::hasSessionTranslation(LLFloaterIMPanel* panel)
