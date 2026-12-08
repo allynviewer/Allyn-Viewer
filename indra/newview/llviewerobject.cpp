@@ -54,6 +54,7 @@
 #include "llaudiosourcevo.h"
 #include "llagent.h"
 #include "llagentcamera.h"
+#include "llappviewer.h"
 #include "llbbox.h"
 #include "llbox.h"
 #include "llcylinder.h"
@@ -3188,7 +3189,14 @@ LLVOAvatar* allynZoomTargetAvatar()
 }
 F32 allynFetchPriorityDistance(const LLVector3& object_agent, const LLVOAvatar* owner)
 {
-	if (owner && owner == allynZoomTargetAvatar())
+	static U32 zoom_frame = 0xFFFFFFFFu;
+	static LLVOAvatar* zoom_target = NULL;
+	if (zoom_frame != gFrameCount)
+	{
+		zoom_frame = gFrameCount;
+		zoom_target = allynZoomTargetAvatar();
+	}
+	if (owner && owner == zoom_target)
 	{
 		return 0.f;
 	}

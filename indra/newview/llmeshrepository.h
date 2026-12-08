@@ -177,9 +177,10 @@ public:
 	public:
 		S32 mLOD;
 		F32 mScore;
+		U32 mScoreStamp;
 		S32 mTries;
 		LODRequest(const LLVolumeParams&  mesh_params, S32 lod, S32 tries = 0)
-			: MeshRequest(mesh_params), mLOD(lod), mScore(0.f), mTries(tries)
+			: MeshRequest(mesh_params), mLOD(lod), mScore(0.f), mScoreStamp(0), mTries(tries)
 		{}
 		void preFetch();
 		bool fetch(U32& count);

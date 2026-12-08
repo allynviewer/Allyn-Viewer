@@ -2775,15 +2775,196 @@ void LLMeshRepository::dropUnreferencedCache(const LLUUID& mesh_id)
 		}
 	}
 }
+static const F32 ALLYN_OWN_MESH_SCORE = 1000000.f;
+static const F32 ALLYN_HOLD_MESH_SCORE = 500000.f;
+static const S32 ALLYN_HOLD_RANK_CAP = 16;
+struct AllynMeshAvatarPri
+{
+	F32 mRadius;
+	LLVector3 mPos;
+	bool mOwn;
+	bool mHold;
+};
+static AllynMeshAvatarPri allynMeshAvatarPri(LLVOAvatar* avatar, std::vector<std::pair<LLVOAvatar*, AllynMeshAvatarPri> >& cache)
+{
+	for (size_t i = 0; i < cache.size(); ++i)
+	{
+		if (cache[i].first == avatar)
+		{
+			return cache[i].second;
+		}
+	}
+	AllynMeshAvatarPri pri;
+	const LLVector3* box = avatar->getLastAnimExtents();
+	LLVector3 diag = box[1] - box[0];
+	if (avatar->isControlAvatar())
+	{
+		pri.mRadius = diag.magVec() * 0.5f;
+	}
+	else
+	{
+		pri.mRadius = diag.magVec();
+	}
+	pri.mOwn = avatar->isSelf();
+	pri.mHold = false;
+	if (!avatar->isControlAvatar())
+	{
+		pri.mHold = !pri.mOwn && allynAvatarHoldsLoadCached(avatar);
+		if (!pri.mOwn && !pri.mHold && !avatar->isFullyLoaded())
+		{
+			pri.mRadius *= 0.9f;
+		}
+	}
+	if (pri.mRadius < 2.2f)
+	{
+		pri.mRadius = 2.2f;
+	}
+	pri.mPos = avatar->getPositionAgent();
+	cache.push_back(std::make_pair(avatar, pri));
+	return pri;
+}
+static F32 allynScoreLoadingMesh(const std::vector<LLVOVolume*>& volumes, std::vector<std::pair<LLVOAvatar*, AllynMeshAvatarPri> >& cache)
+{
+	F32 max_score = 0.f;
+	for (size_t v = 0; v < volumes.size(); ++v)
+	{
+		LLVOVolume* vobj = volumes[v];
+		if (!vobj)
+		{
+			continue;
+		}
+		LLDrawable* drawable = vobj->mDrawable;
+		if (!drawable)
+		{
+			continue;
+		}
+		F32 radius = drawable->getRadius();
+		bool own = false;
+		bool on_hold = false;
+		LLVector3 pos = vobj->getPositionAgent();
+		LLVOAvatar* avatar = NULL;
+		if (vobj->isHUDAttachment())
+		{
+			own = true;
+		}
+		else if (vobj->isAttachment() || drawable->isState(LLDrawable::RIGGED))
+		{
+			avatar = vobj->getAvatar();
+			if (!avatar)
+			{
+				avatar = vobj->getAvatarAncestor();
+			}
+			if (avatar && avatar->mDrawable.notNull())
+			{
+				AllynMeshAvatarPri pri = allynMeshAvatarPri(avatar, cache);
+				radius = pri.mRadius;
+				pos = pri.mPos;
+				own = pri.mOwn;
+				on_hold = pri.mHold;
+			}
+			else
+			{
+				radius = llmax(radius, 2.2f);
+			}
+		}
+		F32 dist = llmax(allynFetchPriorityDistance(pos, avatar), 0.1f);
+		F32 cur_score = radius / dist;
+		if (own)
+		{
+			cur_score += ALLYN_OWN_MESH_SCORE;
+		}
+		else if (on_hold)
+		{
+			cur_score += ALLYN_HOLD_MESH_SCORE;
+		}
+		max_score = llmax(max_score, cur_score);
+	}
+	return max_score;
+}
+static U32 allynMeshScoreRank(F32 request_score)
+{
+	bool own = request_score >= ALLYN_OWN_MESH_SCORE;
+	bool hold = !own && request_score >= ALLYN_HOLD_MESH_SCORE;
+	F32 score = own ? request_score - ALLYN_OWN_MESH_SCORE : (hold ? request_score - ALLYN_HOLD_MESH_SCORE : request_score);
+	if (own)
+	{
+		return (U32)AllynAssetRank::URGENT;
+	}
+	U32 live_rank = AllynAssetRank::meshRank(score * LLDrawable::sCurPixelAngle);
+	if (hold)
+	{
+		U32 boosted = live_rank + AllynAssetRank::MOST_PX / 2u;
+		live_rank = boosted < AllynAssetRank::URGENT ? boosted : (AllynAssetRank::URGENT - 1u);
+	}
+	return live_rank;
+}
+static void allynMeshHoldKeep(const std::vector<LLMeshRepoThread::LODRequest>& pending, std::vector<LLUUID>& keep)
+{
+	keep.clear();
+	std::map<LLUUID, F32> hold_best;
+	for (size_t i = 0; i < pending.size(); ++i)
+	{
+		F32 score = pending[i].mScore;
+		if (score < ALLYN_HOLD_MESH_SCORE || score >= ALLYN_OWN_MESH_SCORE)
+		{
+			continue;
+		}
+		F32 base = score - ALLYN_HOLD_MESH_SCORE;
+		LLUUID id = pending[i].mMeshParams.getSculptID();
+		std::map<LLUUID, F32>::iterator it = hold_best.find(id);
+		if (it == hold_best.end() || it->second < base)
+		{
+			hold_best[id] = base;
+		}
+	}
+	std::vector<std::pair<F32, LLUUID> > ranked;
+	ranked.reserve(hold_best.size());
+	for (std::map<LLUUID, F32>::iterator it = hold_best.begin(); it != hold_best.end(); ++it)
+	{
+		ranked.push_back(std::make_pair(it->second, it->first));
+	}
+	S32 cap = (S32)ranked.size();
+	if (cap > ALLYN_HOLD_RANK_CAP)
+	{
+		std::partial_sort(ranked.begin(), ranked.begin() + ALLYN_HOLD_RANK_CAP, ranked.end(),
+			[](const std::pair<F32, LLUUID>& a, const std::pair<F32, LLUUID>& b)
+			{
+				return a.first > b.first;
+			});
+		cap = ALLYN_HOLD_RANK_CAP;
+	}
+	for (S32 i = 0; i < cap; ++i)
+	{
+		keep.push_back(ranked[i].second);
+	}
+}
+static F32 allynMeshPushScore(const LLMeshRepoThread::LODRequest& request, const std::vector<LLUUID>& keep)
+{
+	F32 score = request.mScore;
+	if (score < ALLYN_HOLD_MESH_SCORE || score >= ALLYN_OWN_MESH_SCORE)
+	{
+		return score;
+	}
+	LLUUID id = request.mMeshParams.getSculptID();
+	for (size_t i = 0; i < keep.size(); ++i)
+	{
+		if (keep[i] == id)
+		{
+			return score;
+		}
+	}
+	return score - ALLYN_HOLD_MESH_SCORE;
+}
 S32 LLMeshRepository::loadMesh(LLVOVolume* vobj, const LLVolumeParams& mesh_params, S32 detail, S32 last_lod)
 {
 	if (detail < 0 || detail > 4)
 	{
 		return detail;
 	}
+	LLVOAvatar* avatar = NULL;
 	if (vobj)
 	{
-		LLVOAvatar* avatar = vobj->getAvatarAncestor();
+		avatar = vobj->getAvatarAncestor();
 		if (avatar && LLVOAvatar::isNearLimitHidden(avatar->getID()))
 		{
 			return detail;
@@ -2803,7 +2984,12 @@ S32 LLMeshRepository::loadMesh(LLVOVolume* vobj, const LLVolumeParams& mesh_para
 		else
 		{
 			mLoadingMeshes[detail][mesh_params].push_back(vobj);
-			mPendingRequests.push_back(LLMeshRepoThread::LODRequest(mesh_params, detail));
+			LLMeshRepoThread::LODRequest seeded(mesh_params, detail);
+			if (vobj && (vobj->isHUDAttachment() || (avatar && avatar->isSelf())))
+			{
+				seeded.mScore = ALLYN_OWN_MESH_SCORE;
+			}
+			mPendingRequests.push_back(seeded);
 			LLMeshRepository::sLODPending++;
 		}
 	}
@@ -2923,9 +3109,18 @@ void LLMeshRepository::notifyLoadedMeshes()
 			}
 		}
 	}
+	if (!mMeshMutex->try_lock())
 	{
-		LLMutexLock lock1(mMeshMutex);
-		LLMutexLock lock2(mThread->mMutex);
+		mThread->mSignal->signal();
+		return;
+	}
+	if (!mThread->mMutex->try_lock())
+	{
+		mMeshMutex->unlock();
+		mThread->mSignal->signal();
+		return;
+	}
+	{
 		while (!mUploadErrorQ.empty())
 		{
 			LLNotificationsUtil::add("MeshUploadError", mUploadErrorQ.front());
@@ -2943,313 +3138,351 @@ void LLMeshRepository::notifyLoadedMeshes()
 			push_count = 64;
 		}
 		U64 score_us = 0;
+		U64 allyn_slice_t0 = totalTime();
+		const U64 ALLYN_SLICE_US = 2000;
+		static U32 allyn_score_pass = 0;
+		static bool allyn_score_running = false;
+		static bool allyn_score_full = false;
+		static F32 allyn_score_next = 0.f;
+		static bool allyn_score_publish = false;
+		if (!mPendingRequests.empty() && !allyn_score_running)
 		{
-		static LLTrace::BlockTimerStatHandle FTM_MESH_SCORE("Mesh Score");
-		LL_RECORD_BLOCK_TIME(FTM_MESH_SCORE);
-		U64 score_t0 = totalTime();
-		for (std::vector<LLMeshRepoThread::LODRequest>::iterator pending = mPendingRequests.begin(); pending != mPendingRequests.end(); )
-		{
-			bool needed = false;
-			if (pending->mLOD >= 0 && pending->mLOD < 4)
+			bool full_due = gFrameTimeSeconds >= allyn_score_next;
+			bool has_new = false;
+			if (!full_due)
 			{
-				mesh_load_map::iterator waiting = mLoadingMeshes[pending->mLOD].find(pending->mMeshParams);
-				if (waiting != mLoadingMeshes[pending->mLOD].end())
+				for (size_t n = 0; n < mPendingRequests.size(); ++n)
 				{
-					for (auto& vobj : waiting->second)
+					if (mPendingRequests[n].mScoreStamp == 0 && mPendingRequests[n].mScore < ALLYN_OWN_MESH_SCORE)
 					{
-						if (vobj && !vobj->isDead() && !vobj->isBeyondDrawDistance())
-						{
-							needed = true;
-							break;
-						}
-					}
-					if (!needed)
-					{
-						for (auto& vobj : waiting->second)
-						{
-						if (vobj && !vobj->isDead())
-						{
-							vobj->markMeshOutsideDrawDistance();
-						}
-						}
-						mLoadingMeshes[pending->mLOD].erase(waiting);
-					}
-				}
-			}
-			if (!needed)
-			{
-				pending = mPendingRequests.erase(pending);
-				if (sLODPending > 0)
-				{
-					--sLODPending;
-				}
-			}
-			else
-			{
-				++pending;
-			}
-		}
-		push_count = llmin(push_count, (S32)mPendingRequests.size());
-		boost::unordered_map<LLUUID, F32> score_map;
-		const F32 AVATAR_LOD_RADIUS = 2.2f;
-		const F32 OWN_MESH_SCORE = 1000000.f;
-		const F32 HOLD_MESH_SCORE = 500000.f;
-		const S32 HOLD_RANK_CAP = 16;
-		for (auto& lod : mLoadingMeshes)
-		{
-			for (auto& param : lod)
-			{
-				F32 max_score = 0.f;
-				for (auto& vobj : param.second)
-				{
-					if (LLDrawable* drawable = vobj->mDrawable)
-					{
-						F32 radius = drawable->getRadius();
-						bool own = false;
-						bool on_hold = false;
-						LLVector3 pos = vobj->getPositionAgent();
-						LLVOAvatar* avatar = NULL;
-						if (vobj->isHUDAttachment())
-						{
-							own = true;
-						}
-						else if (vobj->isAttachment() || drawable->isState(LLDrawable::RIGGED))
-						{
-							avatar = vobj->getAvatar();
-							if (!avatar)
-							{
-								avatar = vobj->getAvatarAncestor();
-							}
-							LLDrawable* av_drawable = (avatar && avatar->mDrawable.notNull()) ? avatar->mDrawable.get() : NULL;
-							if (avatar && av_drawable)
-							{
-								const LLVector3* box = avatar->getLastAnimExtents();
-								LLVector3 diag = box[1] - box[0];
-								if (avatar->isControlAvatar())
-								{
-									radius = diag.magVec() * 0.5f;
-								}
-								else
-								{
-									radius = diag.magVec();
-									on_hold = !avatar->isSelf() && allynAvatarHoldsLoadCached(avatar);
-									if (!avatar->isSelf() && !on_hold && !avatar->isFullyLoaded())
-									{
-										radius *= 0.9f;
-									}
-								}
-								if (radius < AVATAR_LOD_RADIUS)
-								{
-									radius = AVATAR_LOD_RADIUS;
-								}
-								pos = avatar->getPositionAgent();
-								if (avatar->isSelf())
-								{
-									own = true;
-								}
-							}
-							else
-							{
-								radius = llmax(radius, AVATAR_LOD_RADIUS);
-							}
-						}
-						F32 dist = llmax(allynFetchPriorityDistance(pos, avatar), 0.1f);
-						F32 cur_score = radius / dist;
-						if (own)
-						{
-							cur_score += OWN_MESH_SCORE;
-						}
-						else if (on_hold)
-						{
-							cur_score += HOLD_MESH_SCORE;
-						}
-						max_score = llmax(max_score, cur_score);
-					}
-				}
-				if (max_score > 0.f)
-				{
-					score_map[param.first.getSculptID()] = max_score;
-				}
-			}
-		}
-		std::vector<std::pair<F32, LLUUID> > hold_candidates;
-		for (boost::unordered_map<LLUUID, F32>::iterator it = score_map.begin(); it != score_map.end(); ++it)
-		{
-			if (it->second < HOLD_MESH_SCORE || it->second >= OWN_MESH_SCORE)
-			{
-				continue;
-			}
-			hold_candidates.push_back(std::make_pair(it->second - HOLD_MESH_SCORE, it->first));
-		}
-		if ((S32)hold_candidates.size() > HOLD_RANK_CAP)
-		{
-			std::partial_sort(hold_candidates.begin(), hold_candidates.begin() + HOLD_RANK_CAP,
-							  hold_candidates.end(),
-							  [](const std::pair<F32, LLUUID>& a, const std::pair<F32, LLUUID>& b)
-							  {
-								  return a.first > b.first;
-							  });
-			for (S32 i = HOLD_RANK_CAP; i < (S32)hold_candidates.size(); ++i)
-			{
-				boost::unordered_map<LLUUID, F32>::iterator demote = score_map.find(hold_candidates[i].second);
-				if (demote != score_map.end() && demote->second >= HOLD_MESH_SCORE && demote->second < OWN_MESH_SCORE)
-				{
-					demote->second -= HOLD_MESH_SCORE;
-				}
-			}
-		}
-		for (boost::unordered_map<LLUUID, F32>::iterator it = score_map.begin(); it != score_map.end(); ++it)
-		{
-			bool own = it->second >= OWN_MESH_SCORE;
-			bool hold = !own && it->second >= HOLD_MESH_SCORE;
-			F32 score = own ? it->second - OWN_MESH_SCORE : (hold ? it->second - HOLD_MESH_SCORE : it->second);
-			F32 px = score * LLDrawable::sCurPixelAngle;
-			U32 live_rank;
-			if (own)
-			{
-				live_rank = (U32)AllynAssetRank::URGENT;
-			}
-			else
-			{
-				live_rank = AllynAssetRank::meshRank(px);
-				if (hold)
-				{
-					U32 boosted = live_rank + AllynAssetRank::MOST_PX / 2u;
-					live_rank = boosted < AllynAssetRank::URGENT ? boosted : (AllynAssetRank::URGENT - 1u);
-				}
-			}
-			std::map<LLUUID, U32>::iterator known = mThread->mFetchRank.find(it->first);
-			if (known == mThread->mFetchRank.end() || known->second < live_rank)
-			{
-				mThread->mFetchRank[it->first] = live_rank;
-			}
-		}
-		for (auto& item : mThread->mHeaderReqQ)
-		{
-			if (!item.first)
-			{
-				continue;
-			}
-			std::map<LLUUID, U32>::iterator known = mThread->mFetchRank.find(item.first->mMeshParams.getSculptID());
-			if (known != mThread->mFetchRank.end() && score_map.find(item.first->mMeshParams.getSculptID()) != score_map.end() && item.first->mRank < known->second)
-			{
-				item.first->mRank = known->second;
-			}
-		}
-		for (auto& item : mThread->mLODReqQ)
-		{
-			if (!item.first)
-			{
-				continue;
-			}
-			std::map<LLUUID, U32>::iterator known = mThread->mFetchRank.find(item.first->mMeshParams.getSculptID());
-			if (known != mThread->mFetchRank.end() && score_map.find(item.first->mMeshParams.getSculptID()) != score_map.end() && item.first->mRank < known->second)
-			{
-				item.first->mRank = known->second;
-			}
-		}
-		mThread->publishWaitRank();
-		if (push_count > 0)
-		{
-			for (std::vector<LLMeshRepoThread::LODRequest>::iterator iter = mPendingRequests.begin(); iter != mPendingRequests.end(); ++iter)
-			{
-				boost::unordered_map<LLUUID, F32>::iterator scored = score_map.find(iter->mMeshParams.getSculptID());
-				iter->mScore = scored == score_map.end() ? 0.f : scored->second;
-			}
-			std::partial_sort(mPendingRequests.begin(), mPendingRequests.begin() + push_count,
-							  mPendingRequests.end(), LLMeshRepoThread::CompareScoreGreater());
-			while (!mPendingRequests.empty() && push_count > 0)
-			{
-				LLMeshRepoThread::LODRequest& request = mPendingRequests.front();
-				bool own = request.mScore >= OWN_MESH_SCORE;
-				bool hold = !own && request.mScore >= HOLD_MESH_SCORE;
-				F32 score = own ? request.mScore - OWN_MESH_SCORE : (hold ? request.mScore - HOLD_MESH_SCORE : request.mScore);
-				F32 px = score * LLDrawable::sCurPixelAngle;
-				U32 rank;
-				if (own)
-				{
-					rank = (U32)AllynAssetRank::URGENT;
-				}
-				else
-				{
-					rank = AllynAssetRank::meshRank(px);
-					if (hold)
-					{
-						U32 boosted = rank + AllynAssetRank::MOST_PX / 2u;
-						rank = boosted < AllynAssetRank::URGENT ? boosted : (AllynAssetRank::URGENT - 1u);
-					}
-				}
-				mThread->loadMeshLOD(request.mMeshParams, request.mLOD, rank);
-				mPendingRequests.erase(mPendingRequests.begin());
-				LLMeshRepository::sLODPending--;
-				push_count--;
-			}
-		}
-		U64 score_t1 = totalTime();
-		score_us = score_t1 - score_t0;
-		}
-		std::vector<LLUUID> drop_skins;
-		for (skin_load_map::iterator skin = mLoadingSkins.begin(); skin != mLoadingSkins.end(); ++skin)
-		{
-			bool needed = false;
-			for (uuid_set_t::const_iterator obj_id = skin->second.begin(); obj_id != skin->second.end(); ++obj_id)
-			{
-				LLVOVolume* vobj = (LLVOVolume*)gObjectList.findObject(*obj_id);
-				if (vobj && !vobj->isDead() && !vobj->isBeyondDrawDistance())
-				{
-					needed = true;
-					break;
-				}
-			}
-			if (!needed)
-			{
-				drop_skins.push_back(skin->first);
-			}
-		}
-		for (size_t drop_index = 0; drop_index < drop_skins.size(); ++drop_index)
-		{
-			mLoadingSkins.erase(drop_skins[drop_index]);
-			LLMutexLock lock(mThread->mSkinRequestMutex);
-			mThread->mSkinRequests.erase(drop_skins[drop_index]);
-			mThread->mSkinTries.erase(drop_skins[drop_index]);
-		}
-		if (!drop_skins.empty())
-		{
-			std::queue<LLUUID> kept_skins;
-			while (!mPendingSkinRequests.empty())
-			{
-				LLUUID skin_id = mPendingSkinRequests.front();
-				mPendingSkinRequests.pop();
-				bool drop = false;
-				for (size_t drop_index = 0; drop_index < drop_skins.size(); ++drop_index)
-				{
-					if (drop_skins[drop_index] == skin_id)
-					{
-						drop = true;
+						has_new = true;
 						break;
 					}
 				}
-				if (!drop)
+			}
+			if (full_due || has_new)
+			{
+				allyn_score_running = true;
+				allyn_score_full = full_due;
+				if (full_due)
 				{
-					kept_skins.push(skin_id);
+					++allyn_score_pass;
+					if (allyn_score_pass == 0)
+					{
+						++allyn_score_pass;
+					}
 				}
 			}
-			mPendingSkinRequests.swap(kept_skins);
 		}
-		while (!mPendingSkinRequests.empty())
+		if (allyn_score_running && !mPendingRequests.empty())
+		{
+			static LLTrace::BlockTimerStatHandle FTM_MESH_SCORE("Mesh Score");
+			LL_RECORD_BLOCK_TIME(FTM_MESH_SCORE);
+			U64 score_t0 = totalTime();
+			std::vector<std::pair<LLVOAvatar*, AllynMeshAvatarPri> > avatar_cache;
+			size_t i = 0;
+			S32 scored = 0;
+			while (i < mPendingRequests.size())
+			{
+				if (allyn_score_full)
+				{
+					if (mPendingRequests[i].mScoreStamp == allyn_score_pass)
+					{
+						++i;
+						continue;
+					}
+				}
+				else if (mPendingRequests[i].mScoreStamp != 0 || mPendingRequests[i].mScore >= ALLYN_OWN_MESH_SCORE)
+				{
+					++i;
+					continue;
+				}
+				if (scored > 0)
+				{
+					U64 now_us = totalTime();
+					U64 elapsed = now_us - allyn_slice_t0;
+					if (scored >= 256 || elapsed >= ALLYN_SLICE_US)
+					{
+						break;
+					}
+				}
+				bool needed = false;
+				if (mPendingRequests[i].mLOD >= 0 && mPendingRequests[i].mLOD < 4)
+				{
+					mesh_load_map::iterator waiting = mLoadingMeshes[mPendingRequests[i].mLOD].find(mPendingRequests[i].mMeshParams);
+					if (waiting != mLoadingMeshes[mPendingRequests[i].mLOD].end())
+					{
+						for (size_t v = 0; v < waiting->second.size(); ++v)
+						{
+							LLVOVolume* vobj = waiting->second[v];
+							if (vobj && !vobj->isDead() && !vobj->isBeyondDrawDistance())
+							{
+								needed = true;
+								break;
+							}
+						}
+						if (!needed)
+						{
+							for (size_t v = 0; v < waiting->second.size(); ++v)
+							{
+								LLVOVolume* vobj = waiting->second[v];
+								if (vobj && !vobj->isDead())
+								{
+									vobj->markMeshOutsideDrawDistance();
+								}
+							}
+							mLoadingMeshes[mPendingRequests[i].mLOD].erase(waiting);
+						}
+						else
+						{
+							mPendingRequests[i].mScore = allynScoreLoadingMesh(waiting->second, avatar_cache);
+						}
+					}
+				}
+				if (!needed)
+				{
+					if (sLODPending > 0)
+					{
+						--sLODPending;
+					}
+					if (i + 1 < mPendingRequests.size())
+					{
+						mPendingRequests[i] = mPendingRequests.back();
+					}
+					mPendingRequests.pop_back();
+				}
+				else
+				{
+					mPendingRequests[i].mScoreStamp = allyn_score_pass;
+					++i;
+				}
+				++scored;
+			}
+			bool done = true;
+			for (size_t j = 0; j < mPendingRequests.size(); ++j)
+			{
+				const LLMeshRepoThread::LODRequest& req = mPendingRequests[j];
+				if (allyn_score_full)
+				{
+					if (req.mScoreStamp != allyn_score_pass)
+					{
+						done = false;
+						break;
+					}
+				}
+				else if (req.mScoreStamp == 0 && req.mScore < ALLYN_OWN_MESH_SCORE)
+				{
+					done = false;
+					break;
+				}
+			}
+			if (done)
+			{
+				allyn_score_running = false;
+				allyn_score_publish = true;
+				if (allyn_score_full)
+				{
+					allyn_score_next = gFrameTimeSeconds + 0.5f;
+				}
+			}
+			U64 score_t1 = totalTime();
+			score_us = score_t1 - score_t0;
+		}
+		else if (allyn_score_running && mPendingRequests.empty())
+		{
+			allyn_score_running = false;
+			allyn_score_publish = true;
+			if (allyn_score_full)
+			{
+				allyn_score_next = gFrameTimeSeconds + 0.5f;
+			}
+		}
+		std::vector<LLUUID> hold_keep;
+		if (!mPendingRequests.empty() && (allyn_score_publish || push_count > 0))
+		{
+			allynMeshHoldKeep(mPendingRequests, hold_keep);
+		}
+		if (allyn_score_publish)
+		{
+			for (size_t r = 0; r < mPendingRequests.size(); ++r)
+			{
+				F32 capped = allynMeshPushScore(mPendingRequests[r], hold_keep);
+				if (!(capped > 0.f))
+				{
+					continue;
+				}
+				LLUUID id = mPendingRequests[r].mMeshParams.getSculptID();
+				U32 live_rank = allynMeshScoreRank(capped);
+				std::map<LLUUID, U32>::iterator known = mThread->mFetchRank.find(id);
+				if (known == mThread->mFetchRank.end() || known->second < live_rank)
+				{
+					mThread->mFetchRank[id] = live_rank;
+				}
+			}
+			for (auto& item : mThread->mHeaderReqQ)
+			{
+				if (!item.first)
+				{
+					continue;
+				}
+				std::map<LLUUID, U32>::iterator known = mThread->mFetchRank.find(item.first->mMeshParams.getSculptID());
+				if (known != mThread->mFetchRank.end() && item.first->mRank < known->second)
+				{
+					item.first->mRank = known->second;
+				}
+			}
+			for (auto& item : mThread->mLODReqQ)
+			{
+				if (!item.first)
+				{
+					continue;
+				}
+				std::map<LLUUID, U32>::iterator known = mThread->mFetchRank.find(item.first->mMeshParams.getSculptID());
+				if (known != mThread->mFetchRank.end() && item.first->mRank < known->second)
+				{
+					item.first->mRank = known->second;
+				}
+			}
+			mThread->publishWaitRank();
+			allyn_score_publish = false;
+		}
+		if (push_count > 0 && !mPendingRequests.empty())
+		{
+			std::vector<LLMeshRepoThread::LODRequest>::iterator ready_end = std::partition(mPendingRequests.begin(), mPendingRequests.end(),
+				[](const LLMeshRepoThread::LODRequest& request)
+				{
+					return request.mScoreStamp != 0 || request.mScore >= ALLYN_OWN_MESH_SCORE;
+				});
+			S32 ready_count = (S32)(ready_end - mPendingRequests.begin());
+			S32 take = llmin(push_count, ready_count);
+			if (take > 0)
+			{
+				std::partial_sort(mPendingRequests.begin(), mPendingRequests.begin() + take, ready_end,
+					[&hold_keep](const LLMeshRepoThread::LODRequest& a, const LLMeshRepoThread::LODRequest& b)
+					{
+						return allynMeshPushScore(a, hold_keep) > allynMeshPushScore(b, hold_keep);
+					});
+				for (S32 allyn_pushed = 0; allyn_pushed < take; ++allyn_pushed)
+				{
+					LLMeshRepoThread::LODRequest& request = mPendingRequests[allyn_pushed];
+					U32 rank = allynMeshScoreRank(allynMeshPushScore(request, hold_keep));
+					mThread->loadMeshLOD(request.mMeshParams, request.mLOD, rank);
+					LLMeshRepository::sLODPending--;
+				}
+				mPendingRequests.erase(mPendingRequests.begin(), mPendingRequests.begin() + take);
+			}
+		}
+		static F32 allyn_skin_next = 0.f;
+		static LLUUID allyn_skin_cursor;
+		static bool allyn_skin_running = false;
+		if (!allyn_skin_running && gFrameTimeSeconds >= allyn_skin_next && !mLoadingSkins.empty())
+		{
+			allyn_skin_running = true;
+			allyn_skin_cursor.setNull();
+		}
+		if (allyn_skin_running && mLoadingSkins.empty())
+		{
+			allyn_skin_running = false;
+			allyn_skin_next = gFrameTimeSeconds + 0.5f;
+			allyn_skin_cursor.setNull();
+		}
+		U64 allyn_slice_now = totalTime();
+		if (allyn_skin_running && allyn_slice_now - allyn_slice_t0 < ALLYN_SLICE_US)
+		{
+			std::vector<LLUUID> drop_skins;
+			skin_load_map::iterator skin = allyn_skin_cursor.isNull() ? mLoadingSkins.begin() : mLoadingSkins.lower_bound(allyn_skin_cursor);
+			bool progressed = false;
+			while (skin != mLoadingSkins.end())
+			{
+				allyn_slice_now = totalTime();
+				if (progressed && allyn_slice_now - allyn_slice_t0 >= ALLYN_SLICE_US)
+				{
+					break;
+				}
+				progressed = true;
+				bool needed = false;
+				for (uuid_set_t::const_iterator obj_id = skin->second.begin(); obj_id != skin->second.end(); ++obj_id)
+				{
+					LLVOVolume* vobj = (LLVOVolume*)gObjectList.findObject(*obj_id);
+					if (vobj && !vobj->isDead() && !vobj->isBeyondDrawDistance())
+					{
+						needed = true;
+						break;
+					}
+				}
+				if (!needed)
+				{
+					drop_skins.push_back(skin->first);
+				}
+				++skin;
+			}
+			LLUUID next_id;
+			bool have_next = skin != mLoadingSkins.end();
+			if (have_next)
+			{
+				next_id = skin->first;
+			}
+			for (size_t drop_index = 0; drop_index < drop_skins.size(); ++drop_index)
+			{
+				mLoadingSkins.erase(drop_skins[drop_index]);
+				LLMutexLock lock(mThread->mSkinRequestMutex);
+				mThread->mSkinRequests.erase(drop_skins[drop_index]);
+				mThread->mSkinTries.erase(drop_skins[drop_index]);
+			}
+			if (!drop_skins.empty())
+			{
+				std::queue<LLUUID> kept_skins;
+				while (!mPendingSkinRequests.empty())
+				{
+					LLUUID skin_id = mPendingSkinRequests.front();
+					mPendingSkinRequests.pop();
+					bool drop = false;
+					for (size_t drop_index = 0; drop_index < drop_skins.size(); ++drop_index)
+					{
+						if (drop_skins[drop_index] == skin_id)
+						{
+							drop = true;
+							break;
+						}
+					}
+					if (!drop)
+					{
+						kept_skins.push(skin_id);
+					}
+				}
+				mPendingSkinRequests.swap(kept_skins);
+			}
+			if (!have_next || mLoadingSkins.empty())
+			{
+				allyn_skin_running = false;
+				allyn_skin_next = gFrameTimeSeconds + 0.5f;
+				allyn_skin_cursor.setNull();
+			}
+			else
+			{
+				allyn_skin_cursor = next_id;
+			}
+		}
+		S32 allyn_skin_budget = 32;
+		while (!mPendingSkinRequests.empty() && allyn_skin_budget > 0)
 		{
 			mThread->loadMeshSkinInfo(mPendingSkinRequests.front());
 			mPendingSkinRequests.pop();
+			--allyn_skin_budget;
 		}
-		while (!mPendingDecompositionRequests.empty())
+		S32 allyn_extra_budget = 32;
+		while (!mPendingDecompositionRequests.empty() && allyn_extra_budget > 0)
 		{
 			mThread->loadMeshDecomposition(mPendingDecompositionRequests.front());
 			mPendingDecompositionRequests.pop();
+			--allyn_extra_budget;
 		}
-		while (!mPendingPhysicsShapeRequests.empty())
+		allyn_extra_budget = 32;
+		while (!mPendingPhysicsShapeRequests.empty() && allyn_extra_budget > 0)
 		{
 			mThread->loadMeshPhysicsShape(mPendingPhysicsShapeRequests.front());
 			mPendingPhysicsShapeRequests.pop();
+			--allyn_extra_budget;
 		}
 		mThread->notifyLoadedMeshes();
 		static U64 score_max = 0;
@@ -3295,6 +3528,8 @@ void LLMeshRepository::notifyLoadedMeshes()
 			}
 			score_max = 0;
 		}
+		mThread->mMutex->unlock();
+		mMeshMutex->unlock();
 	}
 	mThread->mSignal->signal();
 }
