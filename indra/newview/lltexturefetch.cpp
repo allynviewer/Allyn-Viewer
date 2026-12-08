@@ -1574,6 +1574,7 @@ bool LLTextureFetchWorker::doWork(S32 param)
 						if(mWriteToCacheState == NOT_WRITE)
 						{
 							resetFormattedData();
+							mCannotRefine = true;
 							setState(DONE);
 							if (mFTType != FTT_MAP_TILE)
 							{
@@ -1596,6 +1597,10 @@ bool LLTextureFetchWorker::doWork(S32 param)
 					}
 					LL_INFOS("Texture") << mID << " aborted HTTP texture fetch" << LL_ENDL;
 					resetFormattedData();
+					if (mGetStatus == HTTP_NOT_FOUND)
+					{
+						mCannotRefine = true;
+					}
 					return true;
 				}
 				else if (mGetStatus == HTTP_SERVICE_UNAVAILABLE)
@@ -1659,6 +1664,10 @@ bool LLTextureFetchWorker::doWork(S32 param)
 			}
 			if(mHttpBuffer.empty())
 			{
+				if (mGetStatus == HTTP_FORBIDDEN || mGetStatus == HTTP_NOT_FOUND)
+				{
+					mCannotRefine = true;
+				}
 				setState(DONE);
 				LL_WARNS(LOG_TXT) << mID << " abort: no data received" << LL_ENDL;
 				return true;
@@ -2569,7 +2578,7 @@ void LLTextureFetch::noteUploadedDiscard(const LLUUID& id, S32 discard)
 		worker->mRevokeAwaitGpu = false;
 	}
 	bool finer_held = worker->mRawImage.notNull() && worker->mDecodedDiscard >= 0 && worker->mDecodedDiscard < discard;
-	if (!finer_held)
+	if (!finer_held && (worker->mFinestDecoded < 0 || discard < worker->mFinestDecoded))
 	{
 		worker->mFinestDecoded = discard;
 	}
@@ -3246,6 +3255,8 @@ void LLTextureFetch::serviceWaits()
 	F32 starve_wait = FETCH_UNPLACED_WAIT;
 	bool blocked_refine = false;
 	bool promoted_refine = false;
+	LLTextureFetchWorker* cap_workers[8];
+	S32 cap_count = 0;
 	S32 decode_room = mDecodeSlots - (S32)mDecodesInFlight;
 	S32 http_cap = textureHttpWater() - getNumHTTPRequests();
 	if (decode_room > kCap)
@@ -3269,6 +3280,14 @@ void LLTextureFetch::serviceWaits()
 		if (pri >= LLWorkerThread::PRIORITY_HIGH && !decode_parked)
 		{
 			continue;
+		}
+		if (cap_count < kCap
+			&& worker->mState == LLTextureFetchWorker::LOAD_FROM_NETWORK
+			&& worker->mUrl.empty()
+			&& worker->mCanUseHTTP)
+		{
+			cap_workers[cap_count] = worker;
+			++cap_count;
 		}
 		if ((worker->mState == LLTextureFetchWorker::WAIT_HTTP_REQ && worker->mLoaded)
 			|| (worker->mState == LLTextureFetchWorker::DECODE_IMAGE_UPDATE && worker->mDecoded))
@@ -3458,6 +3477,25 @@ void LLTextureFetch::serviceWaits()
 		}
 	}
 	unlockQueue();
+	for (S32 i = 0; i < cap_count; ++i)
+	{
+		LLTextureFetchWorker* waiting = cap_workers[i];
+		LLViewerRegion* region = NULL;
+		if (waiting->mHost == LLHost::invalid)
+		{
+			region = gAgent.getRegion();
+		}
+		else
+		{
+			region = LLWorld::getInstance()->getRegion(waiting->mHost);
+		}
+		if (!region || !region->capabilitiesReceived() || region->getViewerAssetUrl().empty())
+		{
+			continue;
+		}
+		waiting->setPriority(waiting->runnablePriority());
+		mWakeHttp += 1;
+	}
 	for (S32 i = 0; i < ready_count; ++i)
 	{
 		ready_workers[i]->setPriority(ready_workers[i]->runnablePriority());

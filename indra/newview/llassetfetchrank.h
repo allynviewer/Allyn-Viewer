@@ -111,9 +111,21 @@ namespace AllynAssetRank
 		{
 			band = 0x10000000u;
 		}
-		else if (own || (close && (wear || zoom)))
+		else if (own)
 		{
-			band = 0x0C000000u;
+			band = 0x5C000000u;
+		}
+		else if (waited_sec >= 3.f && (close || px >= 64.f))
+		{
+			band = 0x58000000u;
+		}
+		else if (waited_sec >= 1.f && (close || px >= 64.f))
+		{
+			band = 0x4C000000u;
+		}
+		else if (close || px >= 128.f)
+		{
+			band = 0x24000000u;
 		}
 		else
 		{

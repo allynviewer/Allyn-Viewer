@@ -38,14 +38,24 @@ vec2 encode_normal(vec3 n);
 
 void main() 
 {
-	vec3 col = vertex_color.rgb * diffuseLookup(vary_texcoord0.xy).rgb;
+	vec4 diff = diffuseLookup(vary_texcoord0.xy);
+	vec3 col = diff.rgb;
+	float allyn_fb = 0.0;
+	if (allynHere())
+	{
+		allyn_fb = 1.0;
+	}
+	else
+	{
+		col *= vertex_color.rgb;
+	}
 	
 	vec3 spec;
 	spec.rgb = vec3(vertex_color.a);
 	float gloss = vertex_color.a;
 	float env = vertex_color.a;
 
-	frag_data[0] = vec4(col, 0.0);
+	frag_data[0] = vec4(col, allyn_fb);
 	frag_data[1] = vec4(spec, gloss);
 	vec3 nvn = normalize(vary_normal);
 	frag_data[2] = vec4(encode_normal(nvn.xyz), env, 0.0);

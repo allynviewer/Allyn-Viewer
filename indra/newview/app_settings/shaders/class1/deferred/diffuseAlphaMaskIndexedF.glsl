@@ -41,21 +41,23 @@ vec2 encode_normal(vec3 n);
 
 void main() 
 {
-	vec4 col = diffuseLookup(vary_texcoord0.xy) * vertex_color;
-
-#if HAS_DIFFUSE_LOOKUP
+	vec4 col = diffuseLookup(vary_texcoord0.xy);
+	float allyn_fb = 0.0;
 	if (allynHere())
 	{
-		if (allyn_src_a * vertex_color.a < minimum_alpha)
+		if (allyn_src_a < minimum_alpha)
 		{
 			discard;
 		}
+		allyn_fb = 1.0;
 	}
 	else
-#endif
-	if (col.a < minimum_alpha)
 	{
-		discard;
+		col *= vertex_color;
+		if (col.a < minimum_alpha)
+		{
+			discard;
+		}
 	}
 
 	vec3 spec = vec3(0.0);
@@ -63,7 +65,7 @@ void main()
 	float env = 0.0;
 	vec3 rgb = col.rgb;
 	
-	frag_data[0] = vec4(rgb, 0.0);
+	frag_data[0] = vec4(rgb, allyn_fb);
 	frag_data[1] = vec4(spec, gloss);
 	vec3 nvn = normalize(vary_normal);
 	frag_data[2] = vec4(encode_normal(nvn.xyz), env, 0.0);

@@ -1222,6 +1222,17 @@ BOOL LLViewerFetchedTexture::createTexture(LLImageGL::GLTextureName* usename)
 		LL_WARNS() << "LLViewerTexture trying to create texture with no Raw Image" << LL_ENDL;
 		return FALSE;
 	}
+	if (getDiscardLevel() >= 0
+		&& mRawDiscardLevel > getDiscardLevel()
+		&& mRawImage->getComponents() == getComponents())
+	{
+		destroyRawImage();
+		if (LLAppViewer::getTextureFetch())
+		{
+			LLAppViewer::getTextureFetch()->noteGpuSkip();
+		}
+		return FALSE;
+	}
 	BOOL res = TRUE;
 	if (mUrl.compare(0, 7, "file://") == 0)
 	{
@@ -1888,18 +1899,12 @@ bool LLViewerFetchedTexture::updateFetch()
 					setIsMissingAsset();
 					desired_discard = -1;
 				}
-				else
+				else if (LLAppViewer::getTextureFetch()->getRequestCannotRefine(mID))
 				{
-					if(current_discard >= 0)
+					S32 best = current_discard >= 0 ? current_discard : getDiscardLevel();
+					if (best >= 0)
 					{
-						mMinDiscardLevel = current_discard;
-						desired_discard = current_discard;
-					}
-					else
-					{
-						S32 dis_level = getDiscardLevel();
-						mMinDiscardLevel = dis_level;
-						desired_discard = dis_level;
+						mMinDiscardLevel = best;
 					}
 				}
 				destroyRawImage();
@@ -2867,26 +2872,9 @@ void LLViewerLODTexture::processTextureStats()
 	{
 		mDesiredDiscardLevel = (S8)shown;
 	}
-	else if (shown >= 0 && mDesiredDiscardLevel >= shown + 2 && mBoostLevel < LLGLTexture::BOOST_SCULPTED)
-	{
-		scaleDown();
-	}
 }
 bool LLViewerLODTexture::scaleDown()
 {
-	S32 shown = getDiscardLevel();
-	if(hasGLTexture() && mCachedRawDiscardLevel > shown && mCachedRawDiscardLevel <= mDesiredDiscardLevel && mDesiredDiscardLevel >= shown + 2)
-	{
-		switchToCachedImage();
-#if 0
-		LLTexturePipelineTester* tester = (LLTexturePipelineTester*)LLMetricPerformanceTesterBasic::getTester(sTesterName);
-		if (tester)
-		{
-			tester->setStablizingTime();
-		}
-#endif
-		return true;
-	}
 	return false;
 }
 void LLViewerMediaTexture::updateClass()

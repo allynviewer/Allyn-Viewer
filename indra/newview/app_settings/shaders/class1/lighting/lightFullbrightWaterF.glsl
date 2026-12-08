@@ -39,7 +39,13 @@ vec4 applyWaterFog(vec4 color);
 
 void fullbright_lighting_water()
 {
-	vec4 color = diffuseLookup(vary_texcoord0.xy) * vertex_color;
+	vec4 color = diffuseLookup(vary_texcoord0.xy);
+	if (allynHere())
+	{
+		frag_color = color;
+		return;
+	}
+	color *= vertex_color;
 
 	color.rgb = fullbrightAtmosTransport(color.rgb);
 	

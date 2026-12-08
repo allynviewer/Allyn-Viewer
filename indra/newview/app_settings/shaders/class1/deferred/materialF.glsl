@@ -468,15 +468,12 @@ VARYING vec3 vary_allyn_pos;
 VARYING vec3 vary_allyn_nrm;
 vec3 allynGrad(float g)
 {
-	vec3 a = vec3(0.369, 0.918, 0.831);
-	vec3 b = vec3(0.506, 0.549, 0.973);
-	vec3 c = vec3(0.545, 0.361, 0.965);
-	float u = clamp(g, 0.0, 1.0) * 2.0;
-	if (u < 1.0)
-	{
-		return mix(a, b, u);
-	}
-	return mix(b, c, u - 1.0);
+	vec3 purple = vec3(0.64, 0.16, 0.98);
+	vec3 gold = vec3(1.0, 0.76, 0.18);
+	vec3 p = vary_allyn_pos;
+	float cell = fract(dot(floor(p / 0.25), vec3(0.37, 0.17, 0.53)) + g);
+	float yline = 1.0 - smoothstep(0.0, 0.08, abs(fract(p.y / 0.25 - 0.5) - 0.5));
+	return mix(purple, gold, max(step(0.5, cell), yline));
 }
 float allynHash(vec3 p)
 {
@@ -488,7 +485,7 @@ float allynLines(vec3 p, vec3 n, float step)
 	vec3 q = abs(fract(p / step - 0.5) - 0.5);
 	vec3 l = vec3(1.0) - smoothstep(fw * 0.5, fw * 1.5, q);
 	vec3 along = vec3(1.0) - smoothstep(vec3(0.75), vec3(0.95), abs(n));
-	vec3 dense = vec3(1.0) - smoothstep(vec3(0.12), vec3(0.35), fw);
+	vec3 dense = vec3(1.0) - smoothstep(vec3(0.2), vec3(0.85), fw);
 	vec3 w = l * along * dense;
 	return max(w.x, max(w.y, w.z));
 }
@@ -501,12 +498,12 @@ vec3 allynHolo(vec3 col)
 	vec3 tint = allynGrad(h);
 	float scan_fw = max(fwidth(p).z / 0.0625, 1e-5);
 	float scan_q = abs(fract(p.z / 0.0625 - 0.5) - 0.5);
-	float scan = (1.0 - smoothstep(scan_fw * 0.5, scan_fw * 1.5, scan_q)) * (1.0 - smoothstep(0.12, 0.35, scan_fw));
+	float scan = (1.0 - smoothstep(scan_fw * 0.5, scan_fw * 1.5, scan_q)) * (1.0 - smoothstep(0.25, 0.9, scan_fw));
 	float lines = max(allynLines(p, n, 0.25), 0.4 * scan);
 	float shimmer = 0.8 + 0.2 * sin(t * 5.0 + allynHash(floor(p / 0.25)) * 6.2831853);
 	float climb = exp(-pow((fract(h - t * 0.45) - 0.5) * 7.0, 2.0));
 	float rim = pow(clamp(length(fwidth(n)) * 1.4, 0.0, 1.0), 2.0);
-	vec3 body = col * 0.08 + tint * (0.035 + 0.05 * climb);
+	vec3 body = tint * (0.08 + 0.07 * climb);
 	if (lines < 0.2)
 	{
 		if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > 0.05)
@@ -520,7 +517,7 @@ vec4 allynShade(vec4 c)
 {
 	c.rgb = allynHolo(c.rgb);
 #if (DIFFUSE_ALPHA_MODE == DIFFUSE_ALPHA_MODE_BLEND)
-	c.a = 0.05;
+	c.a = 1.0;
 #endif
 	return c;
 }
@@ -536,7 +533,10 @@ vec4 allynApply(vec4 c)
 void main() 
 {
 	vec4 diffcol = allynApply(texture2D(diffuseMap, vary_texcoord0.xy));
-	diffcol.rgb *= vertex_color.rgb;
+	if ((allyn_loading - (allyn_loading / 2) * 2) == 0)
+	{
+		diffcol.rgb *= vertex_color.rgb;
+	}
 
 #if (DIFFUSE_ALPHA_MODE == DIFFUSE_ALPHA_MODE_MASK)
 	if (diffcol.a < minimum_alpha)
@@ -591,7 +591,7 @@ void main()
 #endif
 	if ((allyn_loading - (allyn_loading / 2) * 2) != 0)
 	{
-		final_color.a = max(final_color.a, 0.85);
+		final_color.a = 1.0;
 	}
 	vec4 final_specular = spec;
 #if HAS_SPECULAR_MAP
@@ -604,6 +604,11 @@ void main()
 	
 
 #if (DIFFUSE_ALPHA_MODE == DIFFUSE_ALPHA_MODE_BLEND)
+	if ((allyn_loading - (allyn_loading / 2) * 2) != 0)
+	{
+		frag_color = vec4(gamma_diff, 1.0);
+		return;
+	}
 		//forward rendering, output just lit RGBA
 	vec3 pos = vary_position;
 
