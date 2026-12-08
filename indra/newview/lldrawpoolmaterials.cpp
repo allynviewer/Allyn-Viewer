@@ -106,7 +106,6 @@ void LLDrawPoolMaterials::renderDeferred(S32 pass)
 		F32 emissive = params.mFullbright ? 1.f : 0.f;
 		const LLTextureEntry* te = (params.mFace && params.mFace->getViewerObject()) ? params.mFace->getTextureEntry() : NULL;
 		LLPBRGraphics::apply(te, spec, env, emissive);
-		LLPBRGraphics::bindDraw(mShader, params.mFace);
 		mShader->uniform4f(LLShaderMgr::SPECULAR_COLOR, spec.mV[0], spec.mV[1], spec.mV[2], spec.mV[3]);
 		mShader->uniform1f(LLShaderMgr::ENVIRONMENT_INTENSITY, env);
 		if (params.mNormalMap)
@@ -175,22 +174,13 @@ void LLDrawPoolMaterials::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, 
 			}
 		}
 	}
-	const U32 allyn_bits = allynMarkTextureLoading(params);
+	allynMarkTextureLoading(params);
 	if (params.mGroup)
 	{
 		params.mGroup->rebuildMesh();
 	}
 	params.mVertexBuffer->setBuffer(mask);
-	if (allyn_bits)
-	{
-		LLGLEnable<GL_BLEND> allyn_blend;
-		gGL.setSceneBlendType(LLRender::BT_ALPHA);
-		params.mVertexBuffer->drawRange(params.mDrawMode, params.mStart, params.mEnd, params.mCount, params.mOffset);
-	}
-	else
-	{
-		params.mVertexBuffer->drawRange(params.mDrawMode, params.mStart, params.mEnd, params.mCount, params.mOffset);
-	}
+	params.mVertexBuffer->drawRange(params.mDrawMode, params.mStart, params.mEnd, params.mCount, params.mOffset);
 	gPipeline.addTrianglesDrawn(params.mCount, params.mDrawMode);
 	if (tex_setup)
 	{

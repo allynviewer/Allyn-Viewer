@@ -181,16 +181,82 @@ LLViewerFetchedTexture* LLMeshUploadThread::FindViewerTexture(const LLImportMate
 }
 S32 LLMeshRepoThread::sActiveHeaderRequests = 0;
 S32 LLMeshRepoThread::sActiveLODRequests = 0;
+S32 LLMeshRepoThread::sActiveSkinRequests = 0;
 U32	LLMeshRepoThread::sMaxConcurrentRequests = 1;
+static const S32 ALLYN_MESH_HTTP_TRIES = 4;
+static const F32 ALLYN_HEADER_FAIL_HOLD = 60.f;
+static const F32 ALLYN_HEADER_FAIL_DELAY = 62.f;
+static bool allynHeaderTransient(S32 status)
+{
+	if (status <= 0)
+	{
+		return true;
+	}
+	return status == HTTP_FORBIDDEN
+		|| status == HTTP_SERVICE_UNAVAILABLE
+		|| is_internal_http_error_that_warrants_a_retry(status);
+}
+static bool allynMeshRetry(S32 status, S32 tries)
+{
+	if (tries + 1 >= ALLYN_MESH_HTTP_TRIES)
+	{
+		return false;
+	}
+	return allynHeaderTransient(status);
+}
+static F32 allynMeshRetryDelay(S32 tries)
+{
+	if (tries <= 0)
+	{
+		return 0.f;
+	}
+	S32 shift = tries - 1;
+	if (shift > 5)
+	{
+		shift = 5;
+	}
+	return (F32)(3 << shift);
+}
+static void allynStoreHeaderFailure(const LLVolumeParams& mesh_params)
+{
+	LLMeshRepoThread* thread = gMeshRepo.mThread;
+	if (!thread || !thread->mHeaderMutex)
+	{
+		return;
+	}
+	LLUUID mesh_id = mesh_params.getSculptID();
+	LLMutexLock lock(thread->mHeaderMutex);
+	LLSD header;
+	F32 now = gFrameTimeSeconds;
+	header["failed_at"] = (F64)now;
+	thread->mMeshHeader[mesh_id] = header;
+	thread->mMeshHeaderSize[mesh_id] = 0;
+}
+static bool allynSkinDue(LLMeshRepoThread* thread, const LLUUID& mesh_id)
+{
+	if (!thread || !thread->mSkinRequestMutex)
+	{
+		return true;
+	}
+	LLMutexLock lock(thread->mSkinRequestMutex);
+	std::map<LLUUID, LLMeshRepoThread::SkinTry>::iterator known = thread->mSkinTries.find(mesh_id);
+	if (known == thread->mSkinTries.end())
+	{
+		return true;
+	}
+	F32 now = gFrameTimeSeconds;
+	return now >= known->second.mNext;
+}
 class LLMeshHeaderResponder : public LLHTTPClient::ResponderWithCompleted
 {
 public:
 	LLVolumeParams mMeshParams;
 	U32 mRank;
+	S32 mTries;
 	bool mProcessed;
 	void retry();
-	LLMeshHeaderResponder(const LLVolumeParams& mesh_params, U32 rank)
-		: mMeshParams(mesh_params), mRank(rank)
+	LLMeshHeaderResponder(const LLVolumeParams& mesh_params, U32 rank, S32 tries)
+		: mMeshParams(mesh_params), mRank(rank), mTries(tries)
 	{
 		LLMeshRepoThread::incActiveHeaderRequests();
 		mProcessed = false;
@@ -205,7 +271,15 @@ public:
 				LLMeshRepository::sHTTPRetryCount++;
 				LLMutexLock lock(gMeshRepo.mThread->mMutex);
 				U32 rank = gMeshRepo.mThread->raiseRank(mMeshParams.getSculptID(), mRank);
-				gMeshRepo.mThread->pushHeaderRequest(mMeshParams, 10.f, rank);
+				if (mTries + 1 >= ALLYN_MESH_HTTP_TRIES)
+				{
+					allynStoreHeaderFailure(mMeshParams);
+					gMeshRepo.mThread->pushHeaderRequest(mMeshParams, ALLYN_HEADER_FAIL_DELAY, rank, 0);
+				}
+				else
+				{
+					gMeshRepo.mThread->pushHeaderRequest(mMeshParams, 10.f, rank, mTries + 1);
+				}
 			}
 			LLMeshRepoThread::decActiveHeaderRequests();
 		}
@@ -222,12 +296,13 @@ public:
 	LLVolumeParams mMeshParams;
 	S32 mLOD;
 	U32 mRank;
+	S32 mTries;
 	U32 mRequestedBytes;
 	U32 mOffset;
 	bool mProcessed;
 	void retry();
-	LLMeshLODResponder(const LLVolumeParams& mesh_params, S32 lod, U32 offset, U32 requested_bytes, U32 rank)
-		: mMeshParams(mesh_params), mLOD(lod), mOffset(offset), mRequestedBytes(requested_bytes), mRank(rank)
+	LLMeshLODResponder(const LLVolumeParams& mesh_params, S32 lod, U32 offset, U32 requested_bytes, U32 rank, S32 tries)
+		: mMeshParams(mesh_params), mLOD(lod), mOffset(offset), mRequestedBytes(requested_bytes), mRank(rank), mTries(tries)
 	{
 		LLMeshRepoThread::incActiveLODRequests();
 		mProcessed = false;
@@ -240,7 +315,15 @@ public:
 			{
 				LL_WARNS() << "Killed without being processed, retrying." << LL_ENDL;
 				LLMeshRepository::sHTTPRetryCount++;
-				gMeshRepo.mThread->loadMeshLOD(mMeshParams, mLOD, mRank);
+				if (mTries + 1 >= ALLYN_MESH_HTTP_TRIES)
+				{
+					LLMutexLock lock(gMeshRepo.mThread->mMutex);
+					gMeshRepo.mThread->mUnavailableQ.push(LLMeshRepoThread::LODRequest(mMeshParams, mLOD));
+				}
+				else
+				{
+					gMeshRepo.mThread->loadMeshLOD(mMeshParams, mLOD, mRank, mTries + 1);
+				}
 			}
 			LLMeshRepoThread::decActiveLODRequests();
 		}
@@ -257,12 +340,19 @@ public:
 	LLUUID mMeshID;
 	U32 mRequestedBytes;
 	U32 mOffset;
+	S32 mTries;
 	bool mProcessed;
 	void retry();
-	LLMeshSkinInfoResponder(const LLUUID& id, U32 offset, U32 size)
-		: mMeshID(id), mRequestedBytes(size), mOffset(offset)
+	void failSkin();
+	LLMeshSkinInfoResponder(const LLUUID& id, U32 offset, U32 size, S32 tries)
+		: mMeshID(id), mRequestedBytes(size), mOffset(offset), mTries(tries)
 	{
 		mProcessed = false;
+		if (gMeshRepo.mThread && gMeshRepo.mThread->mSkinRequestMutex)
+		{
+			LLMutexLock lock(gMeshRepo.mThread->mSkinRequestMutex);
+			++LLMeshRepoThread::sActiveSkinRequests;
+		}
 	}
 	~LLMeshSkinInfoResponder()
 	{
@@ -272,7 +362,19 @@ public:
 		{
 			LL_WARNS() << "Timeout or service unavailable, retrying loadMeshSkinInfo() for " << mMeshID << LL_ENDL;
 			LLMeshRepository::sHTTPRetryCount++;
-			gMeshRepo.mThread->loadMeshSkinInfo(mMeshID);
+			if (mTries + 1 >= ALLYN_MESH_HTTP_TRIES)
+			{
+				failSkin();
+			}
+			else
+			{
+				gMeshRepo.mThread->loadMeshSkinInfo(mMeshID, mTries + 1);
+			}
+		}
+		if (gMeshRepo.mThread && gMeshRepo.mThread->mSkinRequestMutex)
+		{
+			LLMutexLock lock(gMeshRepo.mThread->mSkinRequestMutex);
+			--LLMeshRepoThread::sActiveSkinRequests;
 		}
 	}
 	virtual void completedRaw(LLChannelDescriptors const& channels,
@@ -485,6 +587,7 @@ LLMeshRepoThread::LLMeshRepoThread()
 {
 	mMutex = new LLMutex();
 	mHeaderMutex = new LLMutex();
+	mSkinRequestMutex = new LLMutex();
 	mSignal = new LLCondition();
 	mSkinInfoQMutex = new LLMutex();
 	mDecompositionQMutex = new LLMutex();
@@ -500,6 +603,8 @@ LLMeshRepoThread::~LLMeshRepoThread()
 	mMutex = NULL;
 	delete mHeaderMutex;
 	mHeaderMutex = NULL;
+	delete mSkinRequestMutex;
+	mSkinRequestMutex = NULL;
 	delete mSignal;
 	mSignal = NULL;
 	delete mSkinInfoQMutex;
@@ -509,7 +614,7 @@ LLMeshRepoThread::~LLMeshRepoThread()
 }
 bool LLMeshRepoThread::HeaderRequest::fetch(U32& count)
 {
-	return gMeshRepo.mThread->fetchMeshHeader(this->mMeshParams, count, this->mRank);
+	return gMeshRepo.mThread->fetchMeshHeader(this->mMeshParams, count, this->mRank, this->mTries);
 }
 void LLMeshRepoThread::LODRequest::preFetch()
 {
@@ -518,15 +623,20 @@ void LLMeshRepoThread::LODRequest::preFetch()
 bool LLMeshRepoThread::LODRequest::fetch(U32& count)
 {
 	LLUUID mesh_id = mMeshParams.getSculptID();
-	uuid_set_t::iterator skin = gMeshRepo.mThread->mSkinRequests.find(mesh_id);
-	if (skin != gMeshRepo.mThread->mSkinRequests.end())
+	bool skin_waiting = false;
+	{
+		LLMutexLock lock(gMeshRepo.mThread->mSkinRequestMutex);
+		skin_waiting = gMeshRepo.mThread->mSkinRequests.find(mesh_id) != gMeshRepo.mThread->mSkinRequests.end();
+	}
+	if (skin_waiting)
 	{
 		if (gMeshRepo.mThread->fetchMeshSkinInfo(mesh_id))
 		{
-			gMeshRepo.mThread->mSkinRequests.erase(skin);
+			LLMutexLock lock(gMeshRepo.mThread->mSkinRequestMutex);
+			gMeshRepo.mThread->mSkinRequests.erase(mesh_id);
 		}
 	}
-	if (!gMeshRepo.mThread->fetchMeshLOD(this->mMeshParams, this->mLOD, count, this->mRank))
+	if (!gMeshRepo.mThread->fetchMeshLOD(this->mMeshParams, this->mLOD, count, this->mRank, this->mTries))
 	{
 		gMeshRepo.mThread->mMutex->lock();
 		++LLMeshRepository::sLODProcessing;
@@ -589,18 +699,14 @@ void LLMeshRepoThread::runQueue(std::deque<std::pair<std::shared_ptr<MeshRequest
 		}
 		else if (http_waiting >= 500)
 		{
-			mesh_cap = llmax(4, mesh_cap / 4);
+			mesh_cap = llmin(mesh_cap, llmax(4, mesh_cap / 4));
 		}
 		else
 		{
-			mesh_cap = llmax(6, mesh_cap / 2);
+			mesh_cap = llmin(mesh_cap, llmax(6, mesh_cap / 2));
 		}
 		LLMeshRepository::sYieldToTexture += 1;
 	}
-	const U32 tex_wait = AllynAssetRank::textureWaitRank();
-	const bool yield_to_tex = texture_fetch
-		&& texture_fetch->texturesNeedHttpRoom()
-		&& tex_wait > 0;
 	while (!query.empty() && count < MAX_MESH_REQUESTS_PER_SECOND && active_requests < mesh_cap)
 	{
 		if (mMutex)
@@ -608,15 +714,6 @@ void LLMeshRepoThread::runQueue(std::deque<std::pair<std::shared_ptr<MeshRequest
 			mMutex->lock();
 			auto req = query.front().first;
 			F32 delay = query.front().second;
-			if (yield_to_tex
-				&& req
-				&& req->mRank < AllynAssetRank::URGENT
-				&& req->mRank < tex_wait)
-			{
-				mMutex->unlock();
-				LLMeshRepository::sYieldToTexture += 1;
-				break;
-			}
 			query.pop_front();
 			req->preFetch();
 			mMutex->unlock();
@@ -680,6 +777,23 @@ static void queueOwnSkin(const LLUUID& mesh_id)
 }
 void LLMeshRepoThread::issueSkins(U32& count, S32 limit)
 {
+	S32 skin_cap = (S32)sMaxConcurrentRequests / 2;
+	if (skin_cap < 1)
+	{
+		skin_cap = 1;
+	}
+	{
+		LLMutexLock lock(mSkinRequestMutex);
+		S32 room = skin_cap - sActiveSkinRequests;
+		if (room <= 0)
+		{
+			return;
+		}
+		if (limit > room)
+		{
+			limit = room;
+		}
+	}
 	S32 issued = 0;
 	while (issued < limit && count < MAX_MESH_REQUESTS_PER_SECOND)
 	{
@@ -693,10 +807,20 @@ void LLMeshRepoThread::issueSkins(U32& count, S32 limit)
 			own_id = ownSkinIds().front();
 			ownSkinIds().pop_front();
 		}
-		uuid_set_t::iterator own_req = mSkinRequests.find(own_id);
-		if (own_req == mSkinRequests.end())
+		bool present = false;
+		{
+			LLMutexLock lock(mSkinRequestMutex);
+			present = mSkinRequests.find(own_id) != mSkinRequests.end();
+		}
+		if (!present)
 		{
 			continue;
+		}
+		if (!allynSkinDue(this, own_id))
+		{
+			LLMutexLock lock(ownSkinMutex());
+			ownSkinIds().push_back(own_id);
+			break;
 		}
 		MeshHeaderInfo own_info;
 		if (!getMeshHeaderInfo(own_id, "skin", own_info))
@@ -711,21 +835,36 @@ void LLMeshRepoThread::issueSkins(U32& count, S32 limit)
 			ownSkinIds().push_front(own_id);
 			return;
 		}
-		mSkinRequests.erase(own_req);
+		{
+			LLMutexLock lock(mSkinRequestMutex);
+			mSkinRequests.erase(own_id);
+		}
 		++issued;
 		++count;
 	}
 	if (mMutex)
 	{
 		mMutex->lock();
-		while (!mSkinReady.empty() && issued < limit && count < MAX_MESH_REQUESTS_PER_SECOND)
+		S32 skin_spun = 0;
+		while (!mSkinReady.empty() && issued < limit && count < MAX_MESH_REQUESTS_PER_SECOND && skin_spun < 8)
 		{
 			LLUUID id = mSkinReady.front();
 			mSkinReady.pop_front();
 			mMutex->unlock();
-			uuid_set_t::iterator ready = mSkinRequests.find(id);
-			if (ready != mSkinRequests.end())
+			bool present = false;
 			{
+				LLMutexLock lock(mSkinRequestMutex);
+				present = mSkinRequests.find(id) != mSkinRequests.end();
+			}
+			if (present)
+			{
+				if (!allynSkinDue(this, id))
+				{
+					mMutex->lock();
+					mSkinReady.push_back(id);
+					++skin_spun;
+					continue;
+				}
 				if (!fetchMeshSkinInfo(id))
 				{
 					mMutex->lock();
@@ -733,7 +872,10 @@ void LLMeshRepoThread::issueSkins(U32& count, S32 limit)
 					mMutex->unlock();
 					return;
 				}
-				mSkinRequests.erase(ready);
+				{
+					LLMutexLock lock(mSkinRequestMutex);
+					mSkinRequests.erase(id);
+				}
 				++issued;
 				++count;
 			}
@@ -741,51 +883,62 @@ void LLMeshRepoThread::issueSkins(U32& count, S32 limit)
 		}
 		mMutex->unlock();
 	}
-	if (mSkinRequests.empty() || issued >= limit || count >= MAX_MESH_REQUESTS_PER_SECOND)
+	std::vector<LLUUID> pending;
 	{
-		return;
-	}
-	uuid_set_t::iterator iter = mSkinRequests.begin();
-	S32 skip = mSkinSkip;
-	while (skip > 0 && iter != mSkinRequests.end())
-	{
-		++iter;
-		--skip;
-	}
-	if (iter == mSkinRequests.end())
-	{
-		iter = mSkinRequests.begin();
-		mSkinSkip = 0;
-	}
-	S32 looked = 0;
-	while (looked < 48 && issued < limit && count < MAX_MESH_REQUESTS_PER_SECOND && iter != mSkinRequests.end())
-	{
-		++mSkinSkip;
-		++looked;
-		MeshHeaderInfo info;
-		if (!getMeshHeaderInfo(*iter, "skin", info))
+		LLMutexLock lock(mSkinRequestMutex);
+		if (mSkinRequests.empty() || issued >= limit || count >= MAX_MESH_REQUESTS_PER_SECOND)
 		{
-			LLMeshRepository::sSkinNoHeader++;
+			return;
+		}
+		uuid_set_t::iterator iter = mSkinRequests.begin();
+		S32 skip = mSkinSkip;
+		while (skip > 0 && iter != mSkinRequests.end())
+		{
+			++iter;
+			--skip;
+		}
+		if (iter == mSkinRequests.end())
+		{
+			iter = mSkinRequests.begin();
+			mSkinSkip = 0;
+		}
+		S32 looked = 0;
+		while (looked < 48 && (S32)pending.size() < (limit - issued) && iter != mSkinRequests.end())
+		{
+			++mSkinSkip;
+			++looked;
+			pending.push_back(*iter);
 			++iter;
 			if (iter == mSkinRequests.end())
 			{
 				iter = mSkinRequests.begin();
 				mSkinSkip = 0;
 			}
+		}
+	}
+	for (U32 i = 0; i < pending.size() && issued < limit && count < MAX_MESH_REQUESTS_PER_SECOND; ++i)
+	{
+		const LLUUID& id = pending[i];
+		if (!allynSkinDue(this, id))
+		{
 			continue;
 		}
-		if (!fetchMeshSkinInfo(*iter))
+		MeshHeaderInfo info;
+		if (!getMeshHeaderInfo(id, "skin", info))
+		{
+			LLMeshRepository::sSkinNoHeader++;
+			continue;
+		}
+		if (!fetchMeshSkinInfo(id))
 		{
 			return;
 		}
-		iter = mSkinRequests.erase(iter);
+		{
+			LLMutexLock lock(mSkinRequestMutex);
+			mSkinRequests.erase(id);
+		}
 		++issued;
 		++count;
-		if (iter == mSkinRequests.end())
-		{
-			iter = mSkinRequests.begin();
-			mSkinSkip = 0;
-		}
 	}
 }
 void LLMeshRepoThread::run()
@@ -843,8 +996,17 @@ void LLMeshRepoThread::run()
 		LL_WARNS() << "convex decomposition unable to be quit" << LL_ENDL;
 	}
 }
-void LLMeshRepoThread::loadMeshSkinInfo(const LLUUID& mesh_id)
+void LLMeshRepoThread::loadMeshSkinInfo(const LLUUID& mesh_id, S32 tries)
 {
+	LLMutexLock lock(mSkinRequestMutex);
+	if (tries >= 0)
+	{
+		SkinTry state;
+		F32 now = gFrameTimeSeconds;
+		state.mTries = tries;
+		state.mNext = now + allynMeshRetryDelay(tries);
+		mSkinTries[mesh_id] = state;
+	}
 	mSkinRequests.insert(mesh_id);
 }
 void LLMeshRepoThread::loadMeshDecomposition(const LLUUID& mesh_id)
@@ -897,21 +1059,57 @@ U32 LLMeshRepoThread::raiseRank(const LLUUID& mesh_id, U32 rank)
 	}
 	return rank;
 }
-void LLMeshRepoThread::loadMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32 rank)
+void LLMeshRepoThread::loadMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32 rank, S32 tries)
 {
 	if (rank == 0)
 	{
 		rank = AllynAssetRank::meshRank(1.f);
 	}
 	std::unique_lock<LLMutex> header_lock(*mHeaderMutex);
-	bool exists = mMeshHeader.find(mesh_params.getSculptID()) != mMeshHeader.end();
+	LLUUID mesh_id = mesh_params.getSculptID();
+	bool exists = false;
+	bool cooling = false;
+	mesh_header_map::iterator known_header = mMeshHeader.find(mesh_id);
+	if (known_header != mMeshHeader.end())
+	{
+		if (known_header->second.has("failed_at"))
+		{
+			F32 now = gFrameTimeSeconds;
+			F32 age = now - (F32)known_header->second["failed_at"].asReal();
+			if (age >= ALLYN_HEADER_FAIL_HOLD)
+			{
+				mMeshHeaderSize.erase(mesh_id);
+				mMeshHeader.erase(known_header);
+			}
+			else
+			{
+				cooling = true;
+			}
+		}
+		else
+		{
+			exists = true;
+		}
+	}
 	header_lock.unlock();
 	LLMutexLock lock(mMutex);
-	LLUUID mesh_id = mesh_params.getSculptID();
 	rank = raiseRank(mesh_id, rank);
-	if (exists)
+	if (cooling)
 	{
-		gMeshRepo.mThread->pushLODRequest(mesh_params, lod, 0.f, rank);
+		pending_lod_map::iterator pending = mPendingLOD.find(mesh_params);
+		if (pending != mPendingLOD.end())
+		{
+			pending->second.push_back(lod);
+			llassert(pending->second.size() <= LLModel::NUM_LODS);
+		}
+		else
+		{
+			mPendingLOD[mesh_params].push_back(lod);
+		}
+	}
+	else if (exists)
+	{
+		gMeshRepo.mThread->pushLODRequest(mesh_params, lod, allynMeshRetryDelay(tries), rank, tries);
 		LLMeshRepository::sLODProcessing++;
 	}
 	else
@@ -955,7 +1153,8 @@ bool LLMeshRepoThread::getMeshHeaderInfo(const LLUUID& mesh_id, const char* bloc
 		return false;
 	}
 	LLMutexLock lock(mHeaderMutex);
-	if (mMeshHeader.find(mesh_id) == mMeshHeader.end())
+	mesh_header_map::iterator known_header = mMeshHeader.find(mesh_id);
+	if (known_header == mMeshHeader.end() || known_header->second.has("failed_at"))
 	{
 		return false;
 	}
@@ -983,6 +1182,22 @@ bool LLMeshRepoThread::loadInfoFromVFS(const LLUUID& mesh_id, MeshHeaderInfo& in
 		{
 			zero = buffer[i] > 0 ? false : true;
 		}
+		if (!zero && info.mSize > 64)
+		{
+			bool tail = true;
+			for (S32 i = info.mSize - 64; i < info.mSize; ++i)
+			{
+				if (buffer[i] != 0)
+				{
+					tail = false;
+					break;
+				}
+			}
+			if (tail)
+			{
+				zero = true;
+			}
+		}
 		if (!zero)
 		{
 			if (fn(mesh_id, buffer, info.mSize))
@@ -997,6 +1212,10 @@ bool LLMeshRepoThread::loadInfoFromVFS(const LLUUID& mesh_id, MeshHeaderInfo& in
 }
 bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
 {
+	if (!allynSkinDue(this, mesh_id))
+	{
+		return false;
+	}
 	MeshHeaderInfo info;
 	if (!getMeshHeaderInfo(mesh_id, "skin", info))
 	{
@@ -1007,15 +1226,29 @@ bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
 	{
 		if (loadInfoFromVFS(mesh_id, info, boost::bind(&LLMeshRepoThread::skinInfoReceived, this, _1, _2, _3 )))
 		{
+			{
+				LLMutexLock lock(mSkinRequestMutex);
+				mSkinTries.erase(mesh_id);
+			}
 			LLMeshRepository::sSkinSent++;
 			return true;
 		}
+		LL_INFOS() << "skin cache miss id=" << mesh_id << " off=" << info.mOffset << " size=" << info.mSize << LL_ENDL;
 		AIHTTPHeaders headers("Accept", "application/octet-stream");
 		std::string http_url = constructUrl(mesh_id);
 		if (!http_url.empty())
 		{
+			S32 tries = 0;
+			{
+				LLMutexLock lock(mSkinRequestMutex);
+				std::map<LLUUID, SkinTry>::iterator known = mSkinTries.find(mesh_id);
+				if (known != mSkinTries.end())
+				{
+					tries = known->second.mTries;
+				}
+			}
 			if (!LLHTTPClient::getByteRange(http_url, headers, info.mOffset, info.mSize,
-				new LLMeshSkinInfoResponder(mesh_id, info.mOffset, info.mSize)))
+				new LLMeshSkinInfoResponder(mesh_id, info.mOffset, info.mSize, tries)))
 				return false;
 			LLMeshRepository::sHTTPRequestCount++;
 			LLMeshRepository::sSkinSent++;
@@ -1104,8 +1337,33 @@ void LLMeshRepoThread::decActiveHeaderRequests()
 	LLMutexLock lock(gMeshRepo.mThread->mMutex);
 	--LLMeshRepoThread::sActiveHeaderRequests;
 }
-bool LLMeshRepoThread::fetchMeshHeader(const LLVolumeParams& mesh_params, U32& count, U32 rank)
+bool LLMeshRepoThread::fetchMeshHeader(const LLVolumeParams& mesh_params, U32& count, U32 rank, S32 tries)
 {
+	bool cooling = false;
+	F32 remain = 0.f;
+	{
+		LLMutexLock lock(mHeaderMutex);
+		mesh_header_map::iterator known_header = mMeshHeader.find(mesh_params.getSculptID());
+		if (known_header != mMeshHeader.end() && known_header->second.has("failed_at"))
+		{
+			F32 now = gFrameTimeSeconds;
+			F32 age = now - (F32)known_header->second["failed_at"].asReal();
+			if (age >= ALLYN_HEADER_FAIL_HOLD)
+			{
+				mMeshHeaderSize.erase(mesh_params.getSculptID());
+				mMeshHeader.erase(known_header);
+			}
+			else
+			{
+				cooling = true;
+				remain = ALLYN_HEADER_FAIL_HOLD - age;
+				if (remain < 1.f)
+				{
+					remain = 1.f;
+				}
+			}
+		}
+	}
 	{
 		LLVFile file(gVFS, mesh_params.getSculptID(), LLAssetType::AT_MESH);
 		S32 size = file.getSize();
@@ -1121,12 +1379,18 @@ bool LLMeshRepoThread::fetchMeshHeader(const LLVolumeParams& mesh_params, U32& c
 			}
 		}
 	}
+	if (cooling)
+	{
+		LLMutexLock lock(mMutex);
+		pushHeaderRequest(mesh_params, remain, rank, tries);
+		return true;
+	}
 	bool retval = true;
 	AIHTTPHeaders headers("Accept", "application/octet-stream");
 	std::string http_url = constructUrl(mesh_params.getSculptID());
 	if (!http_url.empty())
 	{
-		retval = LLHTTPClient::getByteRange(http_url, headers, 0, 4096, new LLMeshHeaderResponder(mesh_params, rank));
+		retval = LLHTTPClient::getByteRange(http_url, headers, 0, 4096, new LLMeshHeaderResponder(mesh_params, rank, tries));
 		if (retval)
 		{
 			LLMeshRepository::sHTTPRequestCount++;
@@ -1135,7 +1399,7 @@ bool LLMeshRepoThread::fetchMeshHeader(const LLVolumeParams& mesh_params, U32& c
 	}
 	return retval;
 }
-bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32& count, U32 rank)
+bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32& count, U32 rank, S32 tries)
 {
 	LLUUID mesh_id = mesh_params.getSculptID();
 	MeshHeaderInfo info;
@@ -1153,7 +1417,7 @@ bool LLMeshRepoThread::fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod, 
 		{
 			count++;
 			if (!LLHTTPClient::getByteRange(constructUrl(mesh_id), headers, info.mOffset, info.mSize,
-					new LLMeshLODResponder(mesh_params, lod, info.mOffset, info.mSize, rank)))
+					new LLMeshLODResponder(mesh_params, lod, info.mOffset, info.mSize, rank, tries)))
 				return false;
 			LLMeshRepository::sHTTPRequestCount++;
 		}
@@ -1208,7 +1472,12 @@ bool LLMeshRepoThread::headerReceived(const LLVolumeParams& mesh_params, U8* dat
 			mMeshHeader[mesh_id] = header;
 		}
 		LLMutexLock lock(mMutex);
-		if (mSkinRequests.find(mesh_id) != mSkinRequests.end())
+		bool skin_waiting = false;
+		{
+			LLMutexLock skin_lock(mSkinRequestMutex);
+			skin_waiting = mSkinRequests.find(mesh_id) != mSkinRequests.end();
+		}
+		if (skin_waiting)
 		{
 			std::map<LLUUID, U32>::iterator known_skin = mFetchRank.find(mesh_id);
 			if (known_skin != mFetchRank.end() && known_skin->second >= AllynAssetRank::URGENT)
@@ -1327,9 +1596,6 @@ bool LLMeshRepoThread::skinInfoReceived(const LLUUID& mesh_id, U8* data, S32 dat
 			LLMeshRepository::sSkinParseErrors++;
 			LL_WARNS() << "Mesh skin info parse error.  Not a valid mesh asset! id=" << mesh_id
 				<< " size=" << data_size << LL_ENDL;
-			mSkinInfoQMutex->lock();
-			mSkinUnavailableQ.push(mesh_id);
-			mSkinInfoQMutex->unlock();
 			return false;
 		}
 	}
@@ -1983,7 +2249,13 @@ void LLMeshLODResponder::retry()
 {
 	AIStateMachine::StateTimer timer("loadMeshLOD");
 	LLMeshRepository::sHTTPRetryCount++;
-	gMeshRepo.mThread->loadMeshLOD(mMeshParams, mLOD, mRank);
+	if (mTries + 1 >= ALLYN_MESH_HTTP_TRIES)
+	{
+		LLMutexLock lock(gMeshRepo.mThread->mMutex);
+		gMeshRepo.mThread->mUnavailableQ.push(LLMeshRepoThread::LODRequest(mMeshParams, mLOD));
+		return;
+	}
+	gMeshRepo.mThread->loadMeshLOD(mMeshParams, mLOD, mRank, mTries + 1);
 }
 void LLMeshLODResponder::completedRaw(LLChannelDescriptors const& channels,
 							          LLIOPipe::buffer_ptr_t const& buffer)
@@ -1997,6 +2269,16 @@ void LLMeshLODResponder::completedRaw(LLChannelDescriptors const& channels,
 	if (mStatus < 200 || mStatus >= 400)
 	{
 		LL_WARNS() << mStatus << ": " << mReason << LL_ENDL;
+		if (mStatus != HTTP_NOT_FOUND && allynMeshRetry(mStatus, mTries))
+		{
+			retry();
+		}
+		else
+		{
+			LLMutexLock lock(gMeshRepo.mThread->mMutex);
+			gMeshRepo.mThread->mUnavailableQ.push(LLMeshRepoThread::LODRequest(mMeshParams, mLOD));
+		}
+		return;
 	}
 	if (data_size < (S32)mRequestedBytes)
 	{
@@ -2007,7 +2289,6 @@ void LLMeshLODResponder::completedRaw(LLChannelDescriptors const& channels,
 		}
 		else
 		{
-			llassert(is_internal_http_error_that_warrants_a_retry(mStatus) || mStatus == HTTP_SERVICE_UNAVAILABLE);
 			LL_WARNS() << "Unhandled status " << mStatus << LL_ENDL;
 			LLMutexLock lock(gMeshRepo.mThread->mMutex);
 			gMeshRepo.mThread->mUnavailableQ.push(LLMeshRepoThread::LODRequest(mMeshParams, mLOD));
@@ -2024,10 +2305,26 @@ void LLMeshLODResponder::completedRaw(LLChannelDescriptors const& channels,
 	}
 	gMeshRepo.mThread->queueLODDecode(mMeshParams, mLOD, data, data_size, (S32)mOffset, (S32)mRequestedBytes);
 }
+void LLMeshSkinInfoResponder::failSkin()
+{
+	gMeshRepo.mThread->mSkinInfoQMutex->lock();
+	gMeshRepo.mThread->mSkinUnavailableQ.push(mMeshID);
+	gMeshRepo.mThread->mSkinInfoQMutex->unlock();
+	if (gMeshRepo.mThread->mSkinRequestMutex)
+	{
+		LLMutexLock lock(gMeshRepo.mThread->mSkinRequestMutex);
+		gMeshRepo.mThread->mSkinTries.erase(mMeshID);
+	}
+}
 void LLMeshSkinInfoResponder::retry()
 {
 	LLMeshRepository::sHTTPRetryCount++;
-	gMeshRepo.mThread->loadMeshSkinInfo(mMeshID);
+	if (mTries + 1 >= ALLYN_MESH_HTTP_TRIES)
+	{
+		failSkin();
+		return;
+	}
+	gMeshRepo.mThread->loadMeshSkinInfo(mMeshID, mTries + 1);
 }
 void LLMeshSkinInfoResponder::completedRaw(LLChannelDescriptors const& channels,
 							               LLIOPipe::buffer_ptr_t const& buffer)
@@ -2041,6 +2338,15 @@ void LLMeshSkinInfoResponder::completedRaw(LLChannelDescriptors const& channels,
 	if (mStatus < 200 || mStatus >= 400)
 	{
 		LL_WARNS() << mStatus << ": " << mReason << LL_ENDL;
+		if (mStatus != HTTP_NOT_FOUND && allynMeshRetry(mStatus, mTries))
+		{
+			retry();
+		}
+		else
+		{
+			failSkin();
+		}
+		return;
 	}
 	if (data_size < (S32)mRequestedBytes)
 	{
@@ -2051,11 +2357,8 @@ void LLMeshSkinInfoResponder::completedRaw(LLChannelDescriptors const& channels,
 		}
 		else
 		{
-			llassert(is_internal_http_error_that_warrants_a_retry(mStatus) || mStatus == HTTP_SERVICE_UNAVAILABLE);
 			LL_WARNS() << "Unhandled status " << mStatus << LL_ENDL;
-			gMeshRepo.mThread->mSkinInfoQMutex->lock();
-			gMeshRepo.mThread->mSkinUnavailableQ.push(mMeshID);
-			gMeshRepo.mThread->mSkinInfoQMutex->unlock();
+			failSkin();
 		}
 		return;
 	}
@@ -2068,6 +2371,11 @@ void LLMeshSkinInfoResponder::completedRaw(LLChannelDescriptors const& channels,
 	}
 	if (gMeshRepo.mThread->skinInfoReceived(mMeshID, data, data_size))
 	{
+		if (gMeshRepo.mThread->mSkinRequestMutex)
+		{
+			LLMutexLock lock(gMeshRepo.mThread->mSkinRequestMutex);
+			gMeshRepo.mThread->mSkinTries.erase(mMeshID);
+		}
 		LLVFile file(gVFS, mMeshID, LLAssetType::AT_MESH, LLVFile::WRITE);
 		S32 offset = mOffset;
 		S32 size = mRequestedBytes;
@@ -2090,6 +2398,14 @@ void LLMeshSkinInfoResponder::completedRaw(LLChannelDescriptors const& channels,
 			<< " got=" << data_size
 			<< " sig=" << llformat("%08X", sig)
 			<< LL_ENDL;
+		gMeshRepo.mThread->mSkinInfoQMutex->lock();
+		gMeshRepo.mThread->mSkinUnavailableQ.push(mMeshID);
+		gMeshRepo.mThread->mSkinInfoQMutex->unlock();
+		if (gMeshRepo.mThread->mSkinRequestMutex)
+		{
+			LLMutexLock lock(gMeshRepo.mThread->mSkinRequestMutex);
+			gMeshRepo.mThread->mSkinTries.erase(mMeshID);
+		}
 	}
 	delete [] data;
 }
@@ -2204,7 +2520,13 @@ void LLMeshHeaderResponder::retry()
 	AIStateMachine::StateTimer timer("Retry");
 	LLMeshRepository::sHTTPRetryCount++;
 	LLMutexLock lock(gMeshRepo.mThread->mMutex);
-	gMeshRepo.mThread->pushHeaderRequest(mMeshParams, 10.f, mRank);
+	if (mTries + 1 >= ALLYN_MESH_HTTP_TRIES)
+	{
+		allynStoreHeaderFailure(mMeshParams);
+		gMeshRepo.mThread->pushHeaderRequest(mMeshParams, ALLYN_HEADER_FAIL_DELAY, mRank, 0);
+		return;
+	}
+	gMeshRepo.mThread->pushHeaderRequest(mMeshParams, 10.f, mRank, mTries + 1);
 }
 void LLMeshHeaderResponder::completedRaw(LLChannelDescriptors const& channels,
 										 LLIOPipe::buffer_ptr_t const& buffer)
@@ -2216,17 +2538,26 @@ void LLMeshHeaderResponder::completedRaw(LLChannelDescriptors const& channels,
 	}
 	if (mStatus < 200 || mStatus >= 400)
 	{
-		llassert(mStatus == HTTP_NOT_FOUND || mStatus == HTTP_SERVICE_UNAVAILABLE || mStatus == HTTP_REQUEST_TIME_OUT || is_internal_http_error_that_warrants_a_retry(mStatus));
-		if (is_internal_http_error_that_warrants_a_retry(mStatus) || mStatus == HTTP_SERVICE_UNAVAILABLE)
+		LL_WARNS() << "Unhandled status: " << mStatus << LL_ENDL;
+		if (mStatus == HTTP_NOT_FOUND)
 		{
-			LL_WARNS() << "Timeout or service unavailable, retrying." << LL_ENDL;
+			gMeshRepo.mThread->headerReceived(mMeshParams, NULL, 0);
+			return;
+		}
+		if (allynMeshRetry(mStatus, mTries))
+		{
 			retry();
 			return;
 		}
-		else
+		if (allynHeaderTransient(mStatus))
 		{
-			LL_WARNS() << "Unhandled status: " << mStatus << LL_ENDL;
+			LLMutexLock lock(gMeshRepo.mThread->mMutex);
+			allynStoreHeaderFailure(mMeshParams);
+			gMeshRepo.mThread->pushHeaderRequest(mMeshParams, ALLYN_HEADER_FAIL_DELAY, mRank, 0);
+			return;
 		}
+		gMeshRepo.mThread->headerReceived(mMeshParams, NULL, 0);
+		return;
 	}
 	S32 data_size = buffer->countAfter(channels.in(), NULL);
 	static const U32 BUFF_MAX_STATIC_SIZE = 16384;
@@ -2376,9 +2707,11 @@ void LLMeshRepository::dropUnreferencedCache(const LLUUID& mesh_id)
 			++pending;
 		}
 	}
-	if (mThread)
+	if (mThread && mThread->mSkinRequestMutex)
 	{
+		LLMutexLock lock(mThread->mSkinRequestMutex);
 		mThread->mSkinRequests.erase(mesh_id);
+		mThread->mSkinTries.erase(mesh_id);
 	}
 	for (auto& lod : mLoadingMeshes)
 	{
@@ -2589,6 +2922,9 @@ void LLMeshRepository::notifyLoadedMeshes()
 		{
 			push_count = 64;
 		}
+		{
+		static LLTrace::BlockTimerStatHandle FTM_MESH_SCORE("Mesh Score");
+		LL_RECORD_BLOCK_TIME(FTM_MESH_SCORE);
 		for (std::vector<LLMeshRepoThread::LODRequest>::iterator pending = mPendingRequests.begin(); pending != mPendingRequests.end(); )
 		{
 			bool needed = false;
@@ -2827,6 +3163,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 				push_count--;
 			}
 		}
+		}
 		std::vector<LLUUID> drop_skins;
 		for (skin_load_map::iterator skin = mLoadingSkins.begin(); skin != mLoadingSkins.end(); ++skin)
 		{
@@ -2848,7 +3185,9 @@ void LLMeshRepository::notifyLoadedMeshes()
 		for (size_t drop_index = 0; drop_index < drop_skins.size(); ++drop_index)
 		{
 			mLoadingSkins.erase(drop_skins[drop_index]);
+			LLMutexLock lock(mThread->mSkinRequestMutex);
 			mThread->mSkinRequests.erase(drop_skins[drop_index]);
+			mThread->mSkinTries.erase(drop_skins[drop_index]);
 		}
 		if (!drop_skins.empty())
 		{
@@ -2913,6 +3252,10 @@ void LLMeshRepository::notifySkinInfoReceived(LLMeshSkinInfo& info)
 			}
 		}
 		mLoadingSkins.erase(info.mMeshID);
+	}
+	else if (!mUnreferencedMeshes.count(info.mMeshID))
+	{
+		gObjectList.notifyVolumesUsingMesh(info.mMeshID);
 	}
 	if (mUnreferencedMeshes.count(info.mMeshID))
 	{

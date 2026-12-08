@@ -1201,22 +1201,13 @@ void LLDrawPoolBump::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL 
 			}
 		}
 	}
-	const U32 allyn_bits = allynMarkTextureLoading(params);
+	allynMarkTextureLoading(params);
 	if (params.mGroup)
 	{
 		params.mGroup->rebuildMesh();
 	}
 	params.mVertexBuffer->setBuffer(mask);
-	if (allyn_bits)
-	{
-		LLGLEnable<GL_BLEND> allyn_blend;
-		gGL.setSceneBlendType(LLRender::BT_ALPHA);
-		params.mVertexBuffer->drawRange(params.mDrawMode, params.mStart, params.mEnd, params.mCount, params.mOffset);
-	}
-	else
-	{
-		params.mVertexBuffer->drawRange(params.mDrawMode, params.mStart, params.mEnd, params.mCount, params.mOffset);
-	}
+	params.mVertexBuffer->drawRange(params.mDrawMode, params.mStart, params.mEnd, params.mCount, params.mOffset);
 	gPipeline.addTrianglesDrawn(params.mCount, params.mDrawMode);
 	if (tex_setup)
 	{

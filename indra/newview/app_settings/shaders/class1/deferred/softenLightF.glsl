@@ -475,6 +475,11 @@ void main()
 	norm.xyz = decode_normal(norm.xy); // unpack norm
 		
 	vec4 diffuse = texture2D(diffuseRect, tc);
+	if (norm.w > 0.05 && norm.w < 0.15)
+	{
+		frag_color = vec4(srgb_to_linear(diffuse.rgb), -1.0);
+		return;
+	}
 	vec4 spec = texture2D(specularRect, vary_fragcoord.xy);
 	if (norm.w > 0.2 && norm.w < 0.85)
 	{

@@ -1303,7 +1303,17 @@ void LLDrawPoolAvatar::renderRigged(LLVOAvatar* avatar, U32 type, bool glow)
 	{
 		return;
 	}
+	if (mRiggedFace[type].empty())
+	{
+		return;
+	}
 	stop_glerror();
+	const bool allyn_shadow = LLPipeline::sShadowRender;
+	const bool allyn_hold = !allyn_shadow && allynAvatarHoldsLoad(avatar);
+	if (allyn_shadow)
+	{
+		allynMarkTextureLoading(NULL, false, NULL);
+	}
 	for (U32 i = 0; i < mRiggedFace[type].size(); ++i)
 	{
 		LLFace* face = mRiggedFace[type][i];
@@ -1452,12 +1462,17 @@ void LLDrawPoolAvatar::renderRigged(LLVOAvatar* avatar, U32 type, bool glow)
 			}
 			LLViewerTexture* allyn_shown = (mat && is_mats_render) ? face->getTexture(LLRender::DIFFUSE_MAP) : face->getTexture();
 			const bool allyn_hud = vobj && vobj->isHUDAttachment();
-			const bool allyn_on = allyn_hud ? allynImagePending(allyn_shown, face) : allynAvatarHoldsLoad(avatar);
+			const bool allyn_on = !allyn_shadow &&
+				(allyn_hud ? allynImagePending(allyn_shown, face)
+				           : (allyn_hold || allynImagePending(allyn_shown, face)));
 			if (allyn_on && (glow || type == RIGGED_SHINY || type == RIGGED_FULLBRIGHT_SHINY))
 			{
 				continue;
 			}
-			allynMarkTextureLoading(allyn_shown, allyn_on);
+			if (!allyn_shadow)
+			{
+				allynMarkTextureLoading(allyn_shown, allyn_on, vobj);
+			}
 			if (sVertexProgram)
 			{
 				LLPBRGraphics::bindDraw(sVertexProgram, face);
@@ -1467,32 +1482,14 @@ void LLDrawPoolAvatar::renderRigged(LLVOAvatar* avatar, U32 type, bool glow)
 				gGL.matrixMode(LLRender::MM_TEXTURE0 + sDiffuseChannel);
 				gGL.loadMatrix(*face->mTextureMatrix);
 				buff->setBuffer(data_mask);
-				if (allyn_on)
-				{
-					LLGLEnable<GL_BLEND> allyn_blend;
-					gGL.setSceneBlendType(LLRender::BT_ALPHA);
-					buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
-				}
-				else
-				{
-					buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
-				}
+				buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
 				gGL.loadIdentity();
 				gGL.matrixMode(LLRender::MM_MODELVIEW);
 			}
 			else
 			{
 				buff->setBuffer(data_mask);
-				if (allyn_on)
-				{
-					LLGLEnable<GL_BLEND> allyn_blend;
-					gGL.setSceneBlendType(LLRender::BT_ALPHA);
-					buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
-				}
-				else
-				{
-					buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
-				}
+				buff->drawRange(LLRender::TRIANGLES, start, end, count, offset);
 			}
 			gPipeline.addTrianglesDrawn(count, LLRender::TRIANGLES);
 		}

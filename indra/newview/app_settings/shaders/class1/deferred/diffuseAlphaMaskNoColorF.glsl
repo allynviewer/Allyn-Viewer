@@ -42,54 +42,56 @@ vec2 encode_normal(vec3 n);
 
 uniform float allyn_time;
 uniform int allyn_loading;
+uniform vec3 allyn_cam;
+uniform vec2 allyn_span;
 VARYING vec3 vary_allyn_pos;
 VARYING vec3 vary_allyn_nrm;
 vec3 allynGrad(float g)
 {
-	vec3 purple = vec3(0.64, 0.16, 0.98);
-	vec3 gold = vec3(1.0, 0.76, 0.18);
-	vec3 p = vary_allyn_pos;
-	float cell = fract(dot(floor(p / 0.25), vec3(0.37, 0.17, 0.53)) + g);
-	float yline = 1.0 - smoothstep(0.0, 0.08, abs(fract(p.y / 0.25 - 0.5) - 0.5));
-	return mix(purple, gold, max(step(0.5, cell), yline));
+	float u = clamp(g, 0.0, 1.0);
+	float s = u * u * (3.0 - 2.0 * u);
+	vec3 purple = vec3(0.50, 0.11, 0.84);
+	vec3 gold = vec3(0.95, 0.71, 0.26);
+	vec3 mid = mix(purple, gold, 0.5);
+	mid = mix(mid, vec3(0.58, 0.34, 0.46), 0.28);
+	vec3 c = mix(purple, mid, smoothstep(0.12, 0.62, s));
+	return mix(c, gold, smoothstep(0.38, 0.88, s));
 }
 float allynHash(vec3 p)
 {
 	return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 }
-float allynLines(vec3 p, vec3 n, float step)
+float allynLines(vec3 p, vec3 n, vec3 fw, float gap)
 {
-	vec3 fw = max(fwidth(p) / step, vec3(1e-5));
-	vec3 q = abs(fract(p / step - 0.5) - 0.5);
-	vec3 l = vec3(1.0) - smoothstep(fw * 0.5, fw * 1.5, q);
+	vec3 w = max(fw / gap, vec3(1e-5));
+	if (min(w.x, min(w.y, w.z)) >= 0.35) return 0.0;
+	vec3 q = abs(fract(p / gap - 0.5) - 0.5);
+	vec3 l = vec3(1.0) - smoothstep(w * 0.5, w * 1.5, q);
 	vec3 along = vec3(1.0) - smoothstep(vec3(0.75), vec3(0.95), abs(n));
-	vec3 dense = vec3(1.0) - smoothstep(vec3(0.2), vec3(0.85), fw);
-	vec3 w = l * along * dense;
-	return max(w.x, max(w.y, w.z));
+	vec3 dense = vec3(1.0) - smoothstep(vec3(0.12), vec3(0.35), w);
+	vec3 m = l * along * dense;
+	return max(m.x, max(m.y, m.z));
 }
-vec3 allynHolo(vec3 col)
+vec3 allynHoloCore(vec3 col, vec3 fw)
 {
 	vec3 p = vary_allyn_pos;
 	vec3 n = normalize(vary_allyn_nrm + vec3(1e-4));
 	float t = allyn_time;
-	float h = clamp(p.z * 0.5 + 0.5, 0.0, 1.0);
+	float h = clamp((p.z - allyn_span.x) / max(allyn_span.y, 0.05), 0.0, 1.0);
 	vec3 tint = allynGrad(h);
-	float scan_fw = max(fwidth(p).z / 0.0625, 1e-5);
-	float scan_q = abs(fract(p.z / 0.0625 - 0.5) - 0.5);
-	float scan = (1.0 - smoothstep(scan_fw * 0.5, scan_fw * 1.5, scan_q)) * (1.0 - smoothstep(0.25, 0.9, scan_fw));
-	float lines = max(allynLines(p, n, 0.25), 0.4 * scan);
+	float lines = max(allynLines(p, n, fw, 0.125), 0.35 * allynLines(p, n, fw, 0.03125));
 	float shimmer = 0.8 + 0.2 * sin(t * 5.0 + allynHash(floor(p / 0.25)) * 6.2831853);
-	float climb = exp(-pow((fract(h - t * 0.45) - 0.5) * 7.0, 2.0));
-	float rim = pow(clamp(length(fwidth(n)) * 1.4, 0.0, 1.0), 2.0);
-	vec3 body = tint * (0.08 + 0.07 * climb);
-	if (lines < 0.2)
-	{
-		if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > 0.05)
-		{
-			discard;
-		}
-	}
+	float climb_q = (fract(h - t * 0.45) - 0.5) * 7.0;
+	float climb = exp(-climb_q * climb_q);
+	vec3 v = normalize(allyn_cam - p);
+	float rim = clamp(1.0 - abs(dot(n, v)), 0.0, 1.0);
+	rim = rim * rim * rim;
+	vec3 body = col * 0.08 + tint * (0.035 + 0.05 * climb);
 	return body + tint * (lines * (1.0 + 1.6 * climb) * shimmer + rim * 0.6);
+}
+vec3 allynHolo(vec3 col)
+{
+	return allynHoloCore(col, max(fwidth(vary_allyn_pos), vec3(1e-5)));
 }
 vec4 allynShade(vec4 c)
 {
@@ -127,6 +129,6 @@ void main()
 	frag_data[0] = vec4(rgb, allyn_fb);
 	frag_data[1] = vec4(spec, gloss);
 	vec3 nvn = normalize(vary_normal);
-	frag_data[2] = vec4(encode_normal(nvn.xyz), env, 0.0);
+	frag_data[2] = vec4(encode_normal(nvn.xyz), env, allyn_fb > 0.5 ? 0.1 : 0.0);
 }
 

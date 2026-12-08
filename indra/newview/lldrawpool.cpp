@@ -454,7 +454,7 @@ bool allynImagePendingCore(LLViewerTexture* tex, const LLTextureEntry* te, LLVie
 	}
 	return allynStandIn(tex) && allynEntryPending(te, obj);
 }
-void allynSetLoadingUniform(U32 bits)
+void allynSetLoadingUniform(U32 bits, LLViewerObject* obj)
 {
 	LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
 	if (!shader)
@@ -464,11 +464,40 @@ void allynSetLoadingUniform(U32 bits)
 	static const LLStaticHashedString kMask("allyn_loading");
 	static const LLStaticHashedString kTime("allyn_time");
 	shader->uniform1i(kMask, (S32)bits);
+	if (!bits)
+	{
+		return;
+	}
 	shader->uniform1f(kTime, gFrameTimeSeconds);
+	static const LLStaticHashedString kCam("allyn_cam");
+	static const LLStaticHashedString kSpan("allyn_span");
+	F32 height = 1.f;
+	F32 bottom = -0.5f;
+	LLVector3 cam = LLViewerCamera::getInstance()->getOrigin();
+	if (obj)
+	{
+		F32 sz = obj->getScale().mV[VZ];
+		height = sz < 0.05f ? 0.05f : sz;
+		LLDrawable* drawable = obj->mDrawable;
+		if (drawable && !drawable->isActive())
+		{
+			bottom = obj->getPositionAgent().mV[VZ] - 0.5f * height;
+		}
+		else
+		{
+			bottom = -0.5f * height;
+			F32 dist = height < 1.f ? 4.f : height * 4.f;
+			cam.set(0.f, -dist, 0.f);
+		}
+	}
+	shader->uniform3f(kCam, cam.mV[0], cam.mV[1], cam.mV[2]);
+	shader->uniform2f(kSpan, bottom, height);
 }
 struct AllynLoadState
 {
-	S32 frame;
+	F32 last_refresh;
+	F32 next_hurry;
+	S32 hurry_count;
 	F32 shown;
 	F32 first_seen;
 	F32 loading_at;
@@ -646,7 +675,6 @@ static void allynCountWorn(LLVOAvatar* av, LLViewerObject* obj, F32& done, F32& 
 static void allynRefreshAvatarLoad(LLVOAvatar* av)
 {
 	AllynLoadState& st = sAllynLoad[av->getID()];
-	const S32 frame = LLDrawable::getCurrentFrame();
 	if (!st.valid)
 	{
 		st.shown = 0.f;
@@ -667,18 +695,22 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 		st.bar = -1.f;
 		st.worn_seen = -1;
 		st.worn_changed = st.first_seen;
-		st.frame = -1;
+		st.last_refresh = -1000.f;
+		st.next_hurry = 0.f;
+		st.hurry_count = 0;
 		st.valid = true;
 	}
-	if (st.frame == frame)
+	const F32 interval = st.shown_once ? 0.5f : 0.1f;
+	if (gFrameTimeSeconds - st.last_refresh < interval)
 	{
 		return;
 	}
-	st.frame = frame;
+	st.last_refresh = gFrameTimeSeconds;
 	if (st.shown_once)
 	{
 		S32 re_mesh_wait = 0;
 		S32 re_face_pending = 0;
+		S32 re_worn = 0;
 		for (U32 i = 0; i < av->mAttachedObjectsVector.size(); ++i)
 		{
 			LLViewerObject* worn_obj = av->mAttachedObjectsVector[i].first;
@@ -686,6 +718,7 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 			{
 				continue;
 			}
+			++re_worn;
 			LLVOVolume* vol = dynamic_cast<LLVOVolume*>(worn_obj);
 			if (vol && vol->isMesh())
 			{
@@ -704,15 +737,26 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 				}
 			}
 		}
+		if (re_worn != st.worn_seen)
+		{
+			st.first_seen = gFrameTimeSeconds;
+			st.hurry_count = 0;
+			st.next_hurry = 0.f;
+			st.soft_revealed = false;
+			st.worn_seen = re_worn;
+		}
 		const S32 re_pending = (S32)av->mPendingAttachment.size();
 		const F32 re_waited = gFrameTimeSeconds - st.first_seen;
 		const F32 since_reveal = st.revealed_at < 0.f ? 0.f : (gFrameTimeSeconds - st.revealed_at);
 		const bool incomplete = re_pending > 0
 			|| (!st.soft_revealed && (re_mesh_wait > 0 || re_face_pending > 0));
 		const bool can_rehold = incomplete && re_waited < 90.f && since_reveal >= 1.f;
-		if (re_mesh_wait > 0 || re_face_pending > 0)
+		if ((re_mesh_wait > 0 || re_face_pending > 0)
+			&& gFrameTimeSeconds >= st.next_hurry && st.hurry_count < 6)
 		{
 			allynHurryAvatar(av);
+			st.next_hurry = gFrameTimeSeconds + 5.f * (F32)(1 << st.hurry_count);
+			++st.hurry_count;
 		}
 		if (!can_rehold)
 		{
@@ -839,7 +883,12 @@ bool allynImagePending(LLViewerTexture* tex, LLFace* face)
 }
 F32 allynAvatarLoadBar(LLVOAvatar* av)
 {
-	if (!av || av->isDead() || av->mIsDummy || av->isUIAvatar())
+	if (av && av->isDead())
+	{
+		sAllynLoad.erase(av->getID());
+		return -1.f;
+	}
+	if (!av || av->mIsDummy || av->isUIAvatar())
 	{
 		return -1.f;
 	}
@@ -861,16 +910,21 @@ bool allynAvatarHoldsLoad(LLVOAvatar* av)
 }
 bool allynAvatarHoldsLoadCached(LLVOAvatar* av)
 {
-	if (!av || av->isDead() || av->mIsDummy || av->isUIAvatar())
+	if (av && av->isDead())
+	{
+		sAllynLoad.erase(av->getID());
+		return false;
+	}
+	if (!av || av->mIsDummy || av->isUIAvatar())
 	{
 		return false;
 	}
 	std::map<LLUUID, AllynLoadState>::iterator it = sAllynLoad.find(av->getID());
 	return it != sAllynLoad.end() && it->second.hold;
 }
-void allynMarkTextureLoading(LLViewerTexture* tex, bool force)
+void allynMarkTextureLoading(LLViewerTexture* tex, bool force, LLViewerObject* obj)
 {
-	allynSetLoadingUniform((force || allynTextureLoading(tex)) ? 1u : 0u);
+	allynSetLoadingUniform((force || allynTextureLoading(tex)) ? 1u : 0u, obj);
 }
 U32 allynMarkTextureLoading(const LLDrawInfo& params)
 {
@@ -881,22 +935,30 @@ U32 allynMarkTextureLoading(const LLDrawInfo& params)
 		obj = params.mFace->getViewerObject();
 		te = params.mFace->getTextureEntry();
 	}
+	U32 bits = 0;
+	bool allyn_hold = false;
 	if (obj && obj->isAttachment() && !obj->isHUDAttachment())
 	{
-		LLVOAvatar* av = obj->getAvatar();
-		if (av)
+		LLVOAvatar* allyn_av = obj->getAvatar();
+		allyn_hold = allyn_av && allynAvatarHoldsLoadCached(allyn_av);
+	}
+	if (allyn_hold)
+	{
+		U32 n = (U32)params.mTextureList.size();
+		if (n > 16)
 		{
-			if (allynAvatarHoldsLoad(av))
-			{
-				allynSetLoadingUniform(0xFFFF);
-				return 0xFFFF;
-			}
-			allynSetLoadingUniform(0);
-			return 0;
+			n = 16;
+		}
+		if (n > 1)
+		{
+			bits = n >= 16 ? 0xFFFFu : ((1u << n) - 1u);
+		}
+		else
+		{
+			bits = 1u;
 		}
 	}
-	U32 bits = 0;
-	if (params.mTextureList.size() > 1)
+	else if (params.mTextureList.size() > 1)
 	{
 		U32 n = (U32)params.mTextureList.size();
 		if (n > 16)
@@ -915,7 +977,7 @@ U32 allynMarkTextureLoading(const LLDrawInfo& params)
 	{
 		bits = 1u;
 	}
-	allynSetLoadingUniform(bits);
+	allynSetLoadingUniform(bits, obj);
 	return bits;
 }
 void LLRenderPass::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL batch_textures)
@@ -959,7 +1021,7 @@ void LLRenderPass::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL ba
 			}
 		}
 	}
-	const U32 allyn_bits = allynMarkTextureLoading(params);
+	allynMarkTextureLoading(params);
 	if (params.mVertexBuffer.notNull())
 	{
 		if (params.mGroup)
@@ -967,16 +1029,7 @@ void LLRenderPass::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL ba
 			params.mGroup->rebuildMesh();
 		}
 		params.mVertexBuffer->setBuffer(mask);
-		if (allyn_bits)
-		{
-			LLGLEnable<GL_BLEND> allyn_blend;
-			gGL.setSceneBlendType(LLRender::BT_ALPHA);
-			params.mVertexBuffer->drawRange(params.mDrawMode, params.mStart, params.mEnd, params.mCount, params.mOffset);
-		}
-		else
-		{
-			params.mVertexBuffer->drawRange(params.mDrawMode, params.mStart, params.mEnd, params.mCount, params.mOffset);
-		}
+		params.mVertexBuffer->drawRange(params.mDrawMode, params.mStart, params.mEnd, params.mCount, params.mOffset);
 		gPipeline.addTrianglesDrawn(params.mCount, params.mDrawMode);
 	}
 	if (tex_setup)

@@ -68,5 +68,5 @@ void main()
 	frag_data[0] = vec4(rgb, allyn_fb);
 	frag_data[1] = vec4(spec, gloss);
 	vec3 nvn = normalize(vary_normal);
-	frag_data[2] = vec4(encode_normal(nvn.xyz), env, 0.0);
+	frag_data[2] = vec4(encode_normal(nvn.xyz), env, allyn_fb > 0.5 ? 0.1 : 0.0);
 }

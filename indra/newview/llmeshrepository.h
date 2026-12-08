@@ -137,9 +137,11 @@ class LLMeshRepoThread : public LLThread
 public:
 	static S32 sActiveHeaderRequests;
 	static S32 sActiveLODRequests;
+	static S32 sActiveSkinRequests;
 	static U32 sMaxConcurrentRequests;
 	LLMutex*	mMutex;
 	LLMutex*	mHeaderMutex;
+	LLMutex*	mSkinRequestMutex;
 	LLCondition*	mSignal;
 	typedef std::map<LLUUID, LLSD> mesh_header_map;
 	mesh_header_map mMeshHeader;
@@ -160,8 +162,9 @@ public:
 	class HeaderRequest : public MeshRequest
 	{
 	public:
-		HeaderRequest(const LLVolumeParams&  mesh_params)
-			: MeshRequest(mesh_params)
+		S32 mTries;
+		HeaderRequest(const LLVolumeParams&  mesh_params, S32 tries = 0)
+			: MeshRequest(mesh_params), mTries(tries)
 		{}
 		bool fetch(U32& count);
 		bool operator<(const HeaderRequest& rhs) const
@@ -174,8 +177,9 @@ public:
 	public:
 		S32 mLOD;
 		F32 mScore;
-		LODRequest(const LLVolumeParams&  mesh_params, S32 lod)
-			: MeshRequest(mesh_params), mLOD(lod), mScore(0.f)
+		S32 mTries;
+		LODRequest(const LLVolumeParams&  mesh_params, S32 lod, S32 tries = 0)
+			: MeshRequest(mesh_params), mLOD(lod), mScore(0.f), mTries(tries)
 		{}
 		void preFetch();
 		bool fetch(U32& count);
@@ -208,6 +212,13 @@ public:
 		S32 mSize;
 	};
 	uuid_set_t mSkinRequests;
+	struct SkinTry
+	{
+		S32 mTries;
+		F32 mNext;
+		SkinTry() : mTries(0), mNext(0.f) {}
+	};
+	std::map<LLUUID, SkinTry> mSkinTries;
 	std::deque<LLUUID> mSkinReady;
 	S32 mSkinSkip;
 	std::queue<LLMeshSkinInfo> mSkinInfoQ;
@@ -243,10 +254,10 @@ public:
 	void runQueue(std::deque<std::pair<std::shared_ptr<MeshRequest>, F32> >& queue, U32& count, S32& active_requests);
 	void runSet(uuid_set_t& set, std::function<bool (const LLUUID& mesh_id)> fn);
 	void issueSkins(U32& count, S32 limit);
-	void pushHeaderRequest(const LLVolumeParams& mesh_params, F32 delay = 0, U32 rank = 0)
+	void pushHeaderRequest(const LLVolumeParams& mesh_params, F32 delay = 0, U32 rank = 0, S32 tries = 0)
 	{
 		std::shared_ptr<LLMeshRepoThread::MeshRequest> req;
-		req.reset(new LLMeshRepoThread::HeaderRequest(mesh_params));
+		req.reset(new LLMeshRepoThread::HeaderRequest(mesh_params, tries));
 		if (rank == 0)
 		{
 			rank = AllynAssetRank::meshRank(1.f);
@@ -254,10 +265,10 @@ public:
 		req->mRank = rank;
 		mHeaderReqQ.push_back(std::make_pair(req, delay));
 	}
-	void pushLODRequest(const LLVolumeParams& mesh_params, S32 lod, F32 delay = 0, U32 rank = 0)
+	void pushLODRequest(const LLVolumeParams& mesh_params, S32 lod, F32 delay = 0, U32 rank = 0, S32 tries = 0)
 	{
 		std::shared_ptr<LLMeshRepoThread::MeshRequest> req;
-		req.reset(new LLMeshRepoThread::LODRequest(mesh_params, lod));
+		req.reset(new LLMeshRepoThread::LODRequest(mesh_params, lod, tries));
 		if (rank == 0)
 		{
 			rank = AllynAssetRank::meshRank(1.f);
@@ -321,10 +332,10 @@ public:
 	}
 	virtual void run();
 	void lockAndLoadMeshLOD(const LLVolumeParams& mesh_params, S32 lod);
-	void loadMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32 rank = 0);
+	void loadMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32 rank = 0, S32 tries = 0);
 	U32 raiseRank(const LLUUID& mesh_id, U32 rank);
-	bool fetchMeshHeader(const LLVolumeParams& mesh_params, U32& count, U32 rank);
-	bool fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32& count, U32 rank);
+	bool fetchMeshHeader(const LLVolumeParams& mesh_params, U32& count, U32 rank, S32 tries);
+	bool fetchMeshLOD(const LLVolumeParams& mesh_params, S32 lod, U32& count, U32 rank, S32 tries);
 	bool headerReceived(const LLVolumeParams& mesh_params, U8* data, S32 data_size);
 	bool lodReceived(const LLVolumeParams& mesh_params, S32 lod, U8* data, S32 data_size);
 	void queueLODDecode(const LLVolumeParams& mesh_params, S32 lod, U8* data, S32 data_size, S32 offset, S32 requested_bytes);
@@ -337,7 +348,7 @@ public:
 	bool loadInfoFromVFS(const LLUUID& mesh_id, MeshHeaderInfo& info, boost::function<bool(const LLUUID&, U8*, S32)> fn);
 	void notifyLoadedMeshes();
 	S32 getActualMeshLOD(const LLVolumeParams& mesh_params, S32 lod);
-	void loadMeshSkinInfo(const LLUUID& mesh_id);
+	void loadMeshSkinInfo(const LLUUID& mesh_id, S32 tries = -1);
 	void loadMeshDecomposition(const LLUUID& mesh_id);
 	void loadMeshPhysicsShape(const LLUUID& mesh_id);
 	bool fetchMeshSkinInfo(const LLUUID& mesh_id);

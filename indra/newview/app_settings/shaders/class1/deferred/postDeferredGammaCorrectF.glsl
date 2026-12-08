@@ -83,6 +83,11 @@ void main()
 		uv *= pbr_tex_scale;
 	}
 	vec4 diff = texture2D(diffuseRect, uv);
+	if (diff.a < 0.0)
+	{
+		frag_color = vec4(linear_to_srgb(diff.rgb), 0.0);
+		return;
+	}
 	vec3 col = diff.rgb;
 	if (pbr_input_srgb > 0.5)
 	{
