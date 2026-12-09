@@ -780,7 +780,7 @@ static void queueOwnSkin(const LLUUID& mesh_id)
 }
 void LLMeshRepoThread::issueSkins(U32& count, S32 limit)
 {
-	S32 skin_cap = (S32)sMaxConcurrentRequests / 2;
+	S32 skin_cap = (S32)sMaxConcurrentRequests;
 	if (skin_cap < 1)
 	{
 		skin_cap = 1;
@@ -798,7 +798,8 @@ void LLMeshRepoThread::issueSkins(U32& count, S32 limit)
 		}
 	}
 	S32 issued = 0;
-	while (issued < limit && count < MAX_MESH_REQUESTS_PER_SECOND)
+	S32 own_spun = 0;
+	while (issued < limit && count < MAX_MESH_REQUESTS_PER_SECOND && own_spun < 32)
 	{
 		LLUUID own_id;
 		{
@@ -823,14 +824,16 @@ void LLMeshRepoThread::issueSkins(U32& count, S32 limit)
 		{
 			LLMutexLock lock(ownSkinMutex());
 			ownSkinIds().push_back(own_id);
-			break;
+			++own_spun;
+			continue;
 		}
 		MeshHeaderInfo own_info;
 		if (!getMeshHeaderInfo(own_id, "skin", own_info))
 		{
 			LLMutexLock lock(ownSkinMutex());
-			ownSkinIds().push_front(own_id);
-			break;
+			ownSkinIds().push_back(own_id);
+			++own_spun;
+			continue;
 		}
 		if (!fetchMeshSkinInfo(own_id))
 		{
@@ -906,17 +909,12 @@ void LLMeshRepoThread::issueSkins(U32& count, S32 limit)
 			mSkinSkip = 0;
 		}
 		S32 looked = 0;
-		while (looked < 48 && (S32)pending.size() < (limit - issued) && iter != mSkinRequests.end())
+		while (looked < 256 && (S32)pending.size() < 256 && iter != mSkinRequests.end())
 		{
 			++mSkinSkip;
 			++looked;
 			pending.push_back(*iter);
 			++iter;
-			if (iter == mSkinRequests.end())
-			{
-				iter = mSkinRequests.begin();
-				mSkinSkip = 0;
-			}
 		}
 	}
 	for (U32 i = 0; i < pending.size() && issued < limit && count < MAX_MESH_REQUESTS_PER_SECOND; ++i)
@@ -969,10 +967,9 @@ void LLMeshRepoThread::run()
 				publishWaitRank();
 				mMutex->unlock();
 			}
-			runQueue(mHeaderReqQ, count, sActiveHeaderRequests);
 			{
 				U32 skin_count = 0;
-				issueSkins(skin_count, mLODReqQ.empty() ? 4 : 2);
+				issueSkins(skin_count, (S32)sMaxConcurrentRequests);
 			}
 			if (mMutex)
 			{
@@ -981,6 +978,7 @@ void LLMeshRepoThread::run()
 				mMutex->unlock();
 			}
 			runQueue(mLODReqQ, count, sActiveLODRequests);
+			runQueue(mHeaderReqQ, count, sActiveHeaderRequests);
 			runSet(mDecompositionRequests, std::bind(&LLMeshRepoThread::fetchMeshDecomposition, this, std::placeholders::_1));
 			runSet(mPhysicsShapeRequests, std::bind(&LLMeshRepoThread::fetchMeshPhysicsShape, this, std::placeholders::_1));
 		}
@@ -2154,12 +2152,16 @@ void LLMeshUploadThread::generateHulls()
 		}
 	}
 }
-void LLMeshRepoThread::notifyLoadedMeshes()
+U64 LLMeshRepoThread::notifyLoadedMeshes()
 {
+	U64 t0 = totalTime();
+	const U64 ALLYN_NOTIFY_US = 3000;
 	if (!mMutex)
 	{
-		return;
+		return 0;
 	}
+	static LLTrace::BlockTimerStatHandle FTM_MESH_NOTIFY("Mesh Notify");
+	LL_RECORD_BLOCK_TIME(FTM_MESH_NOTIFY);
 	while (!mLoadedQ.empty())
 	{
 		mMutex->lock();
@@ -2175,9 +2177,19 @@ void LLMeshRepoThread::notifyLoadedMeshes()
 			gMeshRepo.notifyMeshUnavailable(mesh.mMeshParams,
 				LLVolumeLODGroup::getVolumeDetailFromScale(mesh.mVolume->getDetail()));
 		}
+		U64 now_us = totalTime();
+		if (now_us - t0 >= ALLYN_NOTIFY_US)
+		{
+			break;
+		}
 	}
 	while (!mUnavailableQ.empty())
 	{
+		U64 now_us = totalTime();
+		if (now_us - t0 >= ALLYN_NOTIFY_US)
+		{
+			break;
+		}
 		mMutex->lock();
 		LODRequest req = mUnavailableQ.front();
 		mUnavailableQ.pop();
@@ -2186,6 +2198,11 @@ void LLMeshRepoThread::notifyLoadedMeshes()
 	}
 	while (!mSkinInfoQ.empty())
 	{
+		U64 now_us = totalTime();
+		if (now_us - t0 >= ALLYN_NOTIFY_US)
+		{
+			break;
+		}
 		mSkinInfoQMutex->lock();
 		auto req = mSkinInfoQ.front();
 		mSkinInfoQ.pop();
@@ -2194,6 +2211,11 @@ void LLMeshRepoThread::notifyLoadedMeshes()
 	}
 	while (!mSkinUnavailableQ.empty())
 	{
+		U64 now_us = totalTime();
+		if (now_us - t0 >= ALLYN_NOTIFY_US)
+		{
+			break;
+		}
 		mSkinInfoQMutex->lock();
 		LLUUID mesh_id = mSkinUnavailableQ.front();
 		mSkinUnavailableQ.pop();
@@ -2202,12 +2224,19 @@ void LLMeshRepoThread::notifyLoadedMeshes()
 	}
 	while (!mDecompositionQ.empty())
 	{
+		U64 now_us = totalTime();
+		if (now_us - t0 >= ALLYN_NOTIFY_US)
+		{
+			break;
+		}
 		mDecompositionQMutex->lock();
 		auto req = mDecompositionQ.front();
 		mDecompositionQ.pop();
 		mDecompositionQMutex->unlock();
 		gMeshRepo.notifyDecompositionReceived(req);
 	}
+	U64 t1 = totalTime();
+	return t1 - t0;
 }
 S32 LLMeshRepoThread::getActualMeshLOD(const LLVolumeParams& mesh_params, S32 lod)
 {
@@ -2823,63 +2852,197 @@ static AllynMeshAvatarPri allynMeshAvatarPri(LLVOAvatar* avatar, std::vector<std
 	cache.push_back(std::make_pair(avatar, pri));
 	return pri;
 }
-static F32 allynScoreLoadingMesh(const std::vector<LLVOVolume*>& volumes, std::vector<std::pair<LLVOAvatar*, AllynMeshAvatarPri> >& cache)
+static F32 allynScoreOneVolume(LLVOVolume* vobj, std::vector<std::pair<LLVOAvatar*, AllynMeshAvatarPri> >& cache)
 {
-	F32 max_score = 0.f;
-	for (size_t v = 0; v < volumes.size(); ++v)
+	if (!vobj)
 	{
-		LLVOVolume* vobj = volumes[v];
-		if (!vobj)
-		{
-			continue;
-		}
-		LLDrawable* drawable = vobj->mDrawable;
-		if (!drawable)
-		{
-			continue;
-		}
-		F32 radius = drawable->getRadius();
-		bool own = false;
-		bool on_hold = false;
-		LLVector3 pos = vobj->getPositionAgent();
-		LLVOAvatar* avatar = NULL;
-		if (vobj->isHUDAttachment())
-		{
-			own = true;
-		}
-		else if (vobj->isAttachment() || drawable->isState(LLDrawable::RIGGED))
-		{
-			avatar = vobj->getAvatar();
-			if (!avatar)
-			{
-				avatar = vobj->getAvatarAncestor();
-			}
-			if (avatar && avatar->mDrawable.notNull())
-			{
-				AllynMeshAvatarPri pri = allynMeshAvatarPri(avatar, cache);
-				radius = pri.mRadius;
-				pos = pri.mPos;
-				own = pri.mOwn;
-				on_hold = pri.mHold;
-			}
-			else
-			{
-				radius = llmax(radius, 2.2f);
-			}
-		}
-		F32 dist = llmax(allynFetchPriorityDistance(pos, avatar), 0.1f);
-		F32 cur_score = radius / dist;
-		if (own)
-		{
-			cur_score += ALLYN_OWN_MESH_SCORE;
-		}
-		else if (on_hold)
-		{
-			cur_score += ALLYN_HOLD_MESH_SCORE;
-		}
-		max_score = llmax(max_score, cur_score);
+		return -1.f;
 	}
-	return max_score;
+	LLDrawable* drawable = vobj->mDrawable;
+	if (!drawable)
+	{
+		return -1.f;
+	}
+	F32 radius = drawable->getRadius();
+	bool own = false;
+	bool on_hold = false;
+	LLVector3 pos = vobj->getPositionAgent();
+	LLVOAvatar* avatar = NULL;
+	if (vobj->isHUDAttachment())
+	{
+		own = true;
+	}
+	else if (vobj->isAttachment() || drawable->isState(LLDrawable::RIGGED))
+	{
+		avatar = vobj->getAvatar();
+		if (!avatar)
+		{
+			avatar = vobj->getAvatarAncestor();
+		}
+		if (avatar && avatar->mDrawable.notNull())
+		{
+			AllynMeshAvatarPri pri = allynMeshAvatarPri(avatar, cache);
+			radius = pri.mRadius;
+			pos = pri.mPos;
+			own = pri.mOwn;
+			on_hold = pri.mHold;
+		}
+		else
+		{
+			radius = llmax(radius, 2.2f);
+		}
+	}
+	F32 dist = llmax(allynFetchPriorityDistance(pos, avatar), 0.1f);
+	F32 cur_score = radius / dist;
+	if (own)
+	{
+		cur_score += ALLYN_OWN_MESH_SCORE;
+	}
+	else if (on_hold)
+	{
+		cur_score += ALLYN_HOLD_MESH_SCORE;
+	}
+	return cur_score;
+}
+static bool allynVolumeBeyond(LLVOVolume* vobj, std::vector<std::pair<LLVOAvatar*, bool> >& cache)
+{
+	if (vobj->isHUDAttachment())
+	{
+		return false;
+	}
+	LLDrawable* drawable = vobj->mDrawable;
+	if (vobj->isAttachment() || (drawable && drawable->isState(LLDrawable::RIGGED)))
+	{
+		LLVOAvatar* avatar = vobj->getAvatar();
+		if (!avatar)
+		{
+			avatar = vobj->getAvatarAncestor();
+		}
+		if (avatar)
+		{
+			for (size_t i = 0; i < cache.size(); ++i)
+			{
+				if (cache[i].first == avatar)
+				{
+					return cache[i].second;
+				}
+			}
+			bool beyond = vobj->isBeyondDrawDistance();
+			cache.push_back(std::make_pair(avatar, beyond));
+			return beyond;
+		}
+	}
+	return vobj->isBeyondDrawDistance();
+}
+struct AllynMeshScoreStep
+{
+	bool mPaused;
+	bool mNeeded;
+	F32 mScore;
+	S32 mCursor;
+};
+static AllynMeshScoreStep allynAdvanceMeshScore(const std::vector<LLVOVolume*>& volumes, S32 cursor, F32 score, U64 slice_t0, U64 budget_us, std::vector<std::pair<LLVOAvatar*, AllynMeshAvatarPri> >& score_cache, std::vector<std::pair<LLVOAvatar*, bool> >& beyond_cache)
+{
+	AllynMeshScoreStep step;
+	step.mPaused = false;
+	step.mNeeded = cursor < 0;
+	step.mScore = score < 0.f ? 0.f : score;
+	step.mCursor = 0;
+	bool marking = score < 0.f;
+	size_t begin = 0;
+	if (cursor > 0)
+	{
+		begin = (size_t)cursor - 1;
+	}
+	else if (cursor < 0)
+	{
+		begin = (size_t)(-cursor) - 1;
+	}
+	if (!marking)
+	{
+		size_t v = begin;
+		for (; v < volumes.size(); ++v)
+		{
+			if (v > begin)
+			{
+				U64 now_us = totalTime();
+				if (now_us - slice_t0 >= budget_us)
+				{
+					step.mPaused = true;
+					S32 enc = (S32)v + 1;
+					step.mCursor = step.mNeeded ? -enc : enc;
+					return step;
+				}
+			}
+			LLVOVolume* vobj = volumes[v];
+			if (!vobj || vobj->isDead())
+			{
+				continue;
+			}
+			if (allynVolumeBeyond(vobj, beyond_cache))
+			{
+				continue;
+			}
+			step.mNeeded = true;
+			F32 one = allynScoreOneVolume(vobj, score_cache);
+			if (one > step.mScore)
+			{
+				step.mScore = one;
+			}
+			if (step.mScore >= ALLYN_OWN_MESH_SCORE)
+			{
+				step.mPaused = false;
+				step.mCursor = 0;
+				return step;
+			}
+		}
+		if (!step.mNeeded)
+		{
+			U64 now_us = totalTime();
+			if (now_us - slice_t0 >= budget_us)
+			{
+				step.mPaused = true;
+				step.mNeeded = false;
+				step.mScore = -1.f;
+				step.mCursor = 1;
+				return step;
+			}
+			marking = true;
+			begin = 0;
+			step.mScore = -1.f;
+		}
+		else
+		{
+			step.mPaused = false;
+			step.mCursor = 0;
+			return step;
+		}
+	}
+	for (size_t v = begin; v < volumes.size(); ++v)
+	{
+		if (v > begin)
+		{
+			U64 now_us = totalTime();
+			if (now_us - slice_t0 >= budget_us)
+			{
+				step.mPaused = true;
+				step.mNeeded = false;
+				step.mScore = -1.f;
+				step.mCursor = (S32)v + 1;
+				return step;
+			}
+		}
+		LLVOVolume* vobj = volumes[v];
+		if (vobj && !vobj->isDead())
+		{
+			vobj->markMeshOutsideDrawDistance();
+		}
+	}
+	step.mPaused = false;
+	step.mNeeded = false;
+	step.mScore = 0.f;
+	step.mCursor = 0;
+	return step;
 }
 static U32 allynMeshScoreRank(F32 request_score)
 {
@@ -3180,6 +3343,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 			LL_RECORD_BLOCK_TIME(FTM_MESH_SCORE);
 			U64 score_t0 = totalTime();
 			std::vector<std::pair<LLVOAvatar*, AllynMeshAvatarPri> > avatar_cache;
+			std::vector<std::pair<LLVOAvatar*, bool> > beyond_cache;
 			size_t i = 0;
 			S32 scored = 0;
 			while (i < mPendingRequests.size())
@@ -3192,7 +3356,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 						continue;
 					}
 				}
-				else if (mPendingRequests[i].mScoreStamp != 0 || mPendingRequests[i].mScore >= ALLYN_OWN_MESH_SCORE)
+				else if (mPendingRequests[i].mScoreCursor == 0 && (mPendingRequests[i].mScoreStamp != 0 || mPendingRequests[i].mScore >= ALLYN_OWN_MESH_SCORE))
 				{
 					++i;
 					continue;
@@ -3207,37 +3371,32 @@ void LLMeshRepository::notifyLoadedMeshes()
 					}
 				}
 				bool needed = false;
+				bool paused = false;
 				if (mPendingRequests[i].mLOD >= 0 && mPendingRequests[i].mLOD < 4)
 				{
 					mesh_load_map::iterator waiting = mLoadingMeshes[mPendingRequests[i].mLOD].find(mPendingRequests[i].mMeshParams);
 					if (waiting != mLoadingMeshes[mPendingRequests[i].mLOD].end())
 					{
-						for (size_t v = 0; v < waiting->second.size(); ++v)
+						S32 cursor = mPendingRequests[i].mScoreCursor;
+						F32 running = mPendingRequests[i].mScore;
+						if (cursor == 0 && mPendingRequests[i].mScoreStamp != 0)
 						{
-							LLVOVolume* vobj = waiting->second[v];
-							if (vobj && !vobj->isDead() && !vobj->isBeyondDrawDistance())
-							{
-								needed = true;
-								break;
-							}
+							running = 0.f;
 						}
-						if (!needed)
+						AllynMeshScoreStep step = allynAdvanceMeshScore(waiting->second, cursor, running, allyn_slice_t0, ALLYN_SLICE_US, avatar_cache, beyond_cache);
+						mPendingRequests[i].mScore = step.mScore;
+						mPendingRequests[i].mScoreCursor = step.mCursor;
+						needed = step.mNeeded;
+						paused = step.mPaused;
+						if (!paused && !needed)
 						{
-							for (size_t v = 0; v < waiting->second.size(); ++v)
-							{
-								LLVOVolume* vobj = waiting->second[v];
-								if (vobj && !vobj->isDead())
-								{
-									vobj->markMeshOutsideDrawDistance();
-								}
-							}
 							mLoadingMeshes[mPendingRequests[i].mLOD].erase(waiting);
 						}
-						else
-						{
-							mPendingRequests[i].mScore = allynScoreLoadingMesh(waiting->second, avatar_cache);
-						}
 					}
+				}
+				if (paused)
+				{
+					break;
 				}
 				if (!needed)
 				{
@@ -3254,6 +3413,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 				else
 				{
 					mPendingRequests[i].mScoreStamp = allyn_score_pass;
+					mPendingRequests[i].mScoreCursor = 0;
 					++i;
 				}
 				++scored;
@@ -3270,7 +3430,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 						break;
 					}
 				}
-				else if (req.mScoreStamp == 0 && req.mScore < ALLYN_OWN_MESH_SCORE)
+				else if (req.mScoreCursor != 0 || (req.mScoreStamp == 0 && req.mScore < ALLYN_OWN_MESH_SCORE))
 				{
 					done = false;
 					break;
@@ -3351,7 +3511,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 			std::vector<LLMeshRepoThread::LODRequest>::iterator ready_end = std::partition(mPendingRequests.begin(), mPendingRequests.end(),
 				[](const LLMeshRepoThread::LODRequest& request)
 				{
-					return request.mScoreStamp != 0 || request.mScore >= ALLYN_OWN_MESH_SCORE;
+					return request.mScoreCursor == 0 && (request.mScoreStamp != 0 || request.mScore >= ALLYN_OWN_MESH_SCORE);
 				});
 			S32 ready_count = (S32)(ready_end - mPendingRequests.begin());
 			S32 take = llmin(push_count, ready_count);
@@ -3484,11 +3644,16 @@ void LLMeshRepository::notifyLoadedMeshes()
 			mPendingPhysicsShapeRequests.pop();
 			--allyn_extra_budget;
 		}
-		mThread->notifyLoadedMeshes();
+		U64 notify_us = mThread->notifyLoadedMeshes();
 		static U64 score_max = 0;
+		static U64 notify_max = 0;
 		if (score_us > score_max)
 		{
 			score_max = score_us;
+		}
+		if (notify_us > notify_max)
+		{
+			notify_max = notify_us;
 		}
 		static F32 gate_log = 0.f;
 		F32 gate_now = gFrameTimeSeconds;
@@ -3509,7 +3674,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 			S32 lod_q = (S32)mThread->mLODReqQ.size();
 			S32 act_h = LLMeshRepoThread::sActiveHeaderRequests;
 			S32 act_l = LLMeshRepoThread::sActiveLODRequests;
-			bool busy = sLODPending > 0 || hdr_q > 0 || lod_q > 0 || skin_q > 0 || act_h > 0 || act_l > 0 || act_s > 0 || tex_wait > 0 || score_max > 2000;
+			bool busy = sLODPending > 0 || hdr_q > 0 || lod_q > 0 || skin_q > 0 || act_h > 0 || act_l > 0 || act_s > 0 || tex_wait > 0 || score_max > 2000 || notify_max > 2000;
 			if (busy)
 			{
 				LL_WARNS() << "mesh gate pend=" << sLODPending
@@ -3524,9 +3689,11 @@ void LLMeshRepository::notifyLoadedMeshes()
 					<< " tex=" << tex_now
 					<< " texWait=" << tex_wait
 					<< " scoreUs=" << score_max
+					<< " notifyUs=" << notify_max
 					<< LL_ENDL;
 			}
 			score_max = 0;
+			notify_max = 0;
 		}
 		mThread->mMutex->unlock();
 		mMeshMutex->unlock();

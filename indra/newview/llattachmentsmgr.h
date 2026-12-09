@@ -6,6 +6,7 @@
  * $LicenseInfo:firstyear=2004&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -49,6 +50,7 @@ public:
     void onAttachmentArrived(const LLUUID& inv_item_id);
     void onDetachRequested(const LLUUID& inv_item_id);
     void onDetachCompleted(const LLUUID& inv_item_id);
+	bool detachWasRequested(const LLUUID& inv_item_id) const;
 	void refreshAttachments();
 public:
 	void clearPendingAttachmentLink(const LLUUID& idItem);

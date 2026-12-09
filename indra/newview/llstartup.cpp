@@ -565,7 +565,7 @@ bool idle_startup()
 {
 	const F32 PRECACHING_DELAY = gSavedSettings.getF32("PrecachingDelay");
 	const F32 TIMEOUT_SECONDS = 5.f;
-	const S32 MAX_TIMEOUT_COUNT = 3;
+	const S32 MAX_TIMEOUT_COUNT = 6;
 	static LLTimer timeout;
 	static LLTimer login_time;
 	static F32 progress = 0.10f;

@@ -178,9 +178,10 @@ public:
 		S32 mLOD;
 		F32 mScore;
 		U32 mScoreStamp;
+		S32 mScoreCursor;
 		S32 mTries;
 		LODRequest(const LLVolumeParams&  mesh_params, S32 lod, S32 tries = 0)
-			: MeshRequest(mesh_params), mLOD(lod), mScore(0.f), mScoreStamp(0), mTries(tries)
+			: MeshRequest(mesh_params), mLOD(lod), mScore(0.f), mScoreStamp(0), mScoreCursor(0), mTries(tries)
 		{}
 		void preFetch();
 		bool fetch(U32& count);
@@ -347,7 +348,7 @@ public:
 	LLSD& getMeshHeader(const LLUUID& mesh_id);
 	bool getMeshHeaderInfo(const LLUUID& mesh_id, const char* block_name, MeshHeaderInfo& info);
 	bool loadInfoFromVFS(const LLUUID& mesh_id, MeshHeaderInfo& info, boost::function<bool(const LLUUID&, U8*, S32)> fn, const char** why = NULL);
-	void notifyLoadedMeshes();
+	U64 notifyLoadedMeshes();
 	S32 getActualMeshLOD(const LLVolumeParams& mesh_params, S32 lod);
 	void loadMeshSkinInfo(const LLUUID& mesh_id, S32 tries = -1);
 	void loadMeshDecomposition(const LLUUID& mesh_id);

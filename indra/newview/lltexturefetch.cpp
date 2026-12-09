@@ -1270,6 +1270,11 @@ bool LLTextureFetchWorker::doWork(S32 param)
 	}
 	if (mState == LOAD_FROM_NETWORK)
 	{
+		if (LLStartUp::getStartupState() <= STATE_WORLD_WAIT)
+		{
+			setPriority(FETCH_WAIT_PRIORITY);
+			return false;
+		}
 		static LLCachedControl<bool> use_http(gSavedSettings,"ImagePipelineUseHTTP");
 		bool is_sl = gHippoGridManager->getConnectedGrid()->isSecondLife();
 		if ((is_sl || use_http) && mCanUseHTTP && mUrl.empty())
@@ -1367,6 +1372,11 @@ bool LLTextureFetchWorker::doWork(S32 param)
 	}
 	if (mState == SEND_UDP_REQ)
 	{
+		if (LLStartUp::getStartupState() <= STATE_WORLD_WAIT)
+		{
+			setPriority(FETCH_WAIT_PRIORITY);
+			return false;
+		}
 		if (! mCanUseNET)
 		{
 			LL_WARNS("Texture") << mID << " abort: SEND_UDP_REQ but !mCanUseNet" << LL_ENDL;
@@ -1430,6 +1440,18 @@ bool LLTextureFetchWorker::doWork(S32 param)
 		const bool world_tex = !mUrgent && !mAvatarWear && !mInterface && !avatar_bake;
 		const S32 http_inflight = mFetcher->getNumHTTPRequests();
 		const S32 tex_water = mFetcher->textureHttpWater();
+		if (LLStartUp::getStartupState() <= STATE_WORLD_WAIT)
+		{
+			mFetcher->clearHttpWait(mHttpWaitRank, mHttpWaiting);
+			setPriority(parkedFetchPriority(rank));
+			return false;
+		}
+		if (LLStartUp::getStartupState() < STATE_PRECACHE && http_inflight >= tex_water)
+		{
+			mFetcher->clearHttpWait(mHttpWaitRank, mHttpWaiting);
+			setPriority(parkedFetchPriority(rank));
+			return false;
+		}
 		const S32 world_http_cap = ((S32)mFetcher->mWearFirstWaiting > 0) ? llmax(12, tex_water - 8) : tex_water;
 		if (world_tex && http_inflight >= world_http_cap)
 		{
@@ -2982,6 +3004,10 @@ S32 LLTextureFetch::getNumHTTPRequests()
 }
 S32 LLTextureFetch::textureHttpWater() const
 {
+	if (LLStartUp::getStartupState() < STATE_PRECACHE)
+	{
+		return 4;
+	}
 	if ((S32)mHttpSendWaiting >= 100)
 	{
 		return TEXTURE_HTTP_COLD_WATER;

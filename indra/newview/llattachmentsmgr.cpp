@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2004&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -440,6 +441,11 @@ void LLAttachmentsMgr::onAttachmentArrived(const LLUUID& inv_item_id)
 void LLAttachmentsMgr::onDetachRequested(const LLUUID& inv_item_id)
 {
     mDetachRequests.addTime(inv_item_id);
+}
+bool LLAttachmentsMgr::detachWasRequested(const LLUUID& inv_item_id) const
+{
+	LLTimer timer;
+	return mDetachRequests.getTime(inv_item_id, timer);
 }
 void LLAttachmentsMgr::onDetachCompleted(const LLUUID& inv_item_id)
 {

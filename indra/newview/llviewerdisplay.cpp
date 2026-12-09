@@ -377,6 +377,7 @@ void display(BOOL rebuild, F32 zoom_factor, int subfield, BOOL for_snapshot, boo
 				{
 					arrival_fraction = 1.f;
 					LLFirstUse::useTeleport();
+					gPostTeleportFinishKillObjectDelayTimer.reset();
 					gAgent.setTeleportState( LLAgent::TELEPORT_NONE );
 				}
 				gViewerWindow->setProgressCancelButtonVisible(FALSE, LLTrans::getString("Cancel"));
@@ -388,6 +389,7 @@ void display(BOOL rebuild, F32 zoom_factor, int subfield, BOOL for_snapshot, boo
 			{
 				{
 					LLFirstUse::useTeleport();
+					gPostTeleportFinishKillObjectDelayTimer.reset();
 					gAgent.setTeleportState( LLAgent::TELEPORT_NONE );
 				}
 			}

@@ -1046,27 +1046,91 @@ BOOL LLViewerObjectList::killObject(LLViewerObject *objectp)
 	}
 	return FALSE;
 }
+static bool allynKeepWornAttachment(LLViewerObject* objectp, LLViewerRegion* regionp, const char* event)
+{
+	if (!objectp || objectp->isDead())
+	{
+		return false;
+	}
+	LLViewerRegion* agent_region = gAgent.getRegion();
+	if (objectp == gAgentAvatarp)
+	{
+		if (agent_region && agent_region != regionp && objectp->getRegion() != agent_region)
+		{
+			objectp->setRegion(agent_region);
+		}
+		return agent_region && agent_region != regionp;
+	}
+	if (!gAgentAvatarp || gAgentAvatarp->isDead())
+	{
+		return false;
+	}
+	bool worn = false;
+	for (LLViewerObject* vobj = objectp; vobj; vobj = (LLViewerObject*)vobj->getParent())
+	{
+		if (vobj == gAgentAvatarp)
+		{
+			worn = true;
+			break;
+		}
+	}
+	if (!worn && (objectp->isAttachment() || objectp->isTempAttachment()))
+	{
+		LLVOAvatar* av = objectp->getAvatar();
+		if (av == gAgentAvatarp || (av && av->isSelf()))
+		{
+			worn = true;
+		}
+		else
+		{
+			const LLUUID& item_id = objectp->getAttachmentItemID();
+			if (item_id.notNull() && gAgentAvatarp->isWearingAttachment(item_id))
+			{
+				worn = true;
+			}
+		}
+	}
+	if (!worn)
+	{
+		return false;
+	}
+	if (!agent_region || agent_region == regionp)
+	{
+		agent_region = gAgentAvatarp->getRegion();
+	}
+	if (!agent_region || agent_region == regionp)
+	{
+		return false;
+	}
+	LLViewerObject* root = objectp;
+	while (root->getParent() && !((LLViewerObject*)root->getParent())->asAvatar())
+	{
+		root = (LLViewerObject*)root->getParent();
+	}
+	if (root->getRegion() != agent_region)
+	{
+		log_hud_event(event, root);
+		root->setRegion(agent_region);
+	}
+	if (objectp != root && objectp->getRegion() != agent_region)
+	{
+		objectp->setRegion(agent_region);
+	}
+	return true;
+}
 void LLViewerObjectList::killObjects(LLViewerRegion *regionp)
 {
 	forgetSuppressedAvatarDisplayRegion(regionp);
 	LLTimer kill_timer;
 	LLViewerObject *objectp;
 	S32 count = 0;
-	LLViewerRegion* agent_region = gAgent.getRegion();
 	for (vobj_list_t::iterator iter = mObjects.begin(); iter != mObjects.end(); ++iter)
 	{
 		objectp = *iter;
 		if (objectp->mRegionp == regionp)
 		{
-			// Keep our own attachments (including HUDs) when the old region is
-			// cleaned up after a teleport. Killing them here leaves a worn-but-
-			// invisible HUD until the user refreshes.
-			if (agent_region && agent_region != regionp &&
-				isAgentAvatarValid() && objectp->isAttachment() &&
-				objectp->getAvatar() == gAgentAvatarp)
+			if (allynKeepWornAttachment(objectp, regionp, "killObjects_REPARENT"))
 			{
-				log_hud_event("killObjects_REPARENT", objectp);
-				objectp->setRegion(agent_region);
 				continue;
 			}
 			if (objectp->isHUDAttachment() ||
@@ -1345,7 +1409,16 @@ void LLViewerObjectList::clearAllMapObjectsInRegion(LLViewerRegion* regionp)
 		LL_WARNS() << "There are " << region_object_list.size() << " objects not removed from the deleted region!" << LL_ENDL ;
 		for(std::set<LLViewerObject*>::iterator iter = region_object_list.begin(); iter != region_object_list.end(); ++iter)
 		{
-			(*iter)->markDead() ;
+			LLViewerObject* objectp = *iter;
+			if (objectp->isDead() || objectp->getRegion() != regionp)
+			{
+				continue;
+			}
+			if (allynKeepWornAttachment(objectp, regionp, "mapRegion_REPARENT"))
+			{
+				continue;
+			}
+			objectp->markDead();
 		}
 	}
 }

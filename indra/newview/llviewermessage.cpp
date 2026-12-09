@@ -2947,7 +2947,7 @@ public:
 	}
 };
 static LLRefreshAttachmentsAfterTPTimer sRefreshAttachmentsAfterTPTimer;
-const F32 POST_TELEPORT_ATTACHMENT_KILL_DELAY = 3.f;
+const F32 POST_TELEPORT_ATTACHMENT_KILL_DELAY = 8.f;
 void process_kill_object(LLMessageSystem* mesgsys, void** user_data)
 {
 	LL_RECORD_BLOCK_TIME(FTM_PROCESS_OBJECTS);
@@ -2984,7 +2984,26 @@ void process_kill_object(LLMessageSystem* mesgsys, void** user_data)
 		LLViewerObject* objectp = gObjectList.findObject(id);
 		if (objectp)
 		{
-			if (gAgentAvatarp == objectp->getAvatar())
+			bool agent_attached = false;
+			if (gAgentAvatarp && !gAgentAvatarp->isDead() && objectp != gAgentAvatarp)
+			{
+				if ((objectp->isAttachment() || objectp->isTempAttachment()) && objectp->permYouOwner())
+				{
+					agent_attached = true;
+				}
+				else
+				{
+					for (LLViewerObject* vobj = objectp; vobj; vobj = (LLViewerObject*)vobj->getParent())
+					{
+						if (vobj == gAgentAvatarp)
+						{
+							agent_attached = true;
+							break;
+						}
+					}
+				}
+			}
+			if (agent_attached)
 			{
 				if (different_region)
 				{

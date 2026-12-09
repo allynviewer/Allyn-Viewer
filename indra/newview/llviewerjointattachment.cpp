@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2002&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -34,6 +35,7 @@
 #include "llhudtext.h"
 #include "llrender.h"
 #include "llvoavatarself.h"
+#include "llviewerregion.h"
 #include "llvolume.h"
 #include "pipeline.h"
 #include "llspatialpartition.h"
@@ -165,15 +167,23 @@ BOOL LLViewerJointAttachment::addObject(LLViewerObject* object)
 			log_hud_event("addObject_replace_stale", pAttachObj);
 			log_hud_event("addObject_keep_new", object);
 		}
+		LLViewerRegion* here = gAgent.getRegion();
+		LLUUID resolved;
+		if (here && pAttachObj->getRegion() == here)
+		{
+			LLViewerObjectList::getUUIDFromLocal(resolved, pAttachObj->getLocalID(), here->getHost().getAddress(), here->getHost().getPort());
+		}
+		const bool detach_here = (resolved == pAttachObj->getID()) && pAttachObj->permYouOwner();
+		const U32 stale_local_id = pAttachObj->getLocalID();
 		pAttachObj->markDead();
-		if (pAttachObj->permYouOwner() && gAgent.getRegion())
+		if (detach_here && gAgent.getRegion())
 		{
 			gMessageSystem->newMessage("ObjectDetach");
 			gMessageSystem->nextBlockFast(_PREHASH_AgentData);
 			gMessageSystem->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
 			gMessageSystem->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
 			gMessageSystem->nextBlockFast(_PREHASH_ObjectData);
-			gMessageSystem->addU32Fast(_PREHASH_ObjectLocalID, pAttachObj->getLocalID());
+			gMessageSystem->addU32Fast(_PREHASH_ObjectLocalID, stale_local_id);
 			gMessageSystem->sendReliable(gAgent.getRegionHost());
 		}
 	}
