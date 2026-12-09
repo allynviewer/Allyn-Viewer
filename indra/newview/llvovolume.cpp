@@ -4531,7 +4531,30 @@ void LLVolumeGeometryManager::registerFace(LLSpatialGroup* group, LLFace* facep,
 			batchable = true;
 		}
 	}
+	bool allyn_span_fit = true;
+	if (idx >= 0)
+	{
+		LLVector4a allyn_uni_min = draw_vec[idx]->mExtents[0];
+		LLVector4a allyn_uni_max = draw_vec[idx]->mExtents[1];
+		allyn_uni_min.setMin(allyn_uni_min, facep->mExtents[0]);
+		allyn_uni_max.setMax(allyn_uni_max, facep->mExtents[1]);
+		LLVector4a allyn_uni_span;
+		allyn_uni_span.setSub(allyn_uni_max, allyn_uni_min);
+		LLVector4a allyn_face_span;
+		allyn_face_span.setSub(facep->mExtents[1], facep->mExtents[0]);
+		LLVector4a allyn_draw_span;
+		allyn_draw_span.setSub(draw_vec[idx]->mExtents[1], draw_vec[idx]->mExtents[0]);
+		const F32* allyn_us = allyn_uni_span.getF32ptr();
+		const F32* allyn_fs = allyn_face_span.getF32ptr();
+		const F32* allyn_ds = allyn_draw_span.getF32ptr();
+		F32 allyn_uni_m = llmax(fabsf(allyn_us[0]), llmax(fabsf(allyn_us[1]), fabsf(allyn_us[2])));
+		F32 allyn_face_m = llmax(fabsf(allyn_fs[0]), llmax(fabsf(allyn_fs[1]), fabsf(allyn_fs[2])));
+		F32 allyn_draw_m = llmax(fabsf(allyn_ds[0]), llmax(fabsf(allyn_ds[1]), fabsf(allyn_ds[2])));
+		F32 allyn_small = llmin(allyn_face_m, allyn_draw_m);
+		allyn_span_fit = allyn_small <= 0.05f || allyn_uni_m <= allyn_small * 3.f;
+	}
 	if (idx >= 0 &&
+		allyn_span_fit &&
 		draw_vec[idx]->mVertexBuffer == facep->getVertexBuffer() &&
 		draw_vec[idx]->mEnd == facep->getGeomIndex()-1 &&
 		(LLPipeline::sTextureBindTest || draw_vec[idx]->mTexture == tex || batchable) &&

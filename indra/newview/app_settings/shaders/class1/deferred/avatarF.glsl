@@ -42,7 +42,8 @@ vec2 encode_normal(vec3 n);
 uniform float allyn_time;
 uniform int allyn_loading;
 uniform vec3 allyn_cam;
-uniform vec2 allyn_span;
+uniform vec3 allyn_span;
+float allyn_cover;
 VARYING vec3 vary_allyn_pos;
 VARYING vec3 vary_allyn_nrm;
 vec3 allynGrad(float g)
@@ -73,7 +74,10 @@ vec3 allynHoloCore(vec3 col, vec3 fw)
 	vec3 p = vary_allyn_pos;
 	vec3 n = normalize(vary_allyn_nrm + vec3(1e-4));
 	float t = allyn_time;
-	float h = clamp((p.z - allyn_span.x) / max(allyn_span.y, 0.05), 0.0, 1.0);
+	float coord = p.z;
+	if (allyn_span.z < 0.5) coord = p.x;
+	else if (allyn_span.z < 1.5) coord = p.y;
+	float h = clamp((coord - allyn_span.x) / max(allyn_span.y, 0.04), 0.0, 1.0);
 	vec3 tint = allynGrad(h);
 	float lines = max(allynLines(p, n, fw, 0.125), 0.35 * allynLines(p, n, fw, 0.03125));
 	float shimmer = 0.8 + 0.2 * sin(t * 5.0 + allynHash(floor(p / 0.25)) * 6.2831853);
@@ -82,8 +86,13 @@ vec3 allynHoloCore(vec3 col, vec3 fw)
 	vec3 v = normalize(allyn_cam - p);
 	float rim = clamp(1.0 - abs(dot(n, v)), 0.0, 1.0);
 	rim = rim * rim * rim;
-	vec3 body = col * 0.05 + tint * (0.022 + 0.032 * climb);
-	return body + tint * (lines * (1.0 + 1.6 * climb) * shimmer + rim * 0.6);
+	float glow = lines * (1.0 + 1.6 * climb) * shimmer + rim * 0.85;
+	vec3 body = tint * (0.50 + 0.20 * climb);
+	allyn_cover = clamp(0.72 + glow * 0.55, 0.72, 1.0);
+#ifndef ALLYN_BLEND
+	if (allyn_cover < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+#endif
+	return body + tint * glow * 0.75 + col * 0.06;
 }
 vec3 allynHolo(vec3 col)
 {

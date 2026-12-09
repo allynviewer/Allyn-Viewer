@@ -49,6 +49,7 @@
 #include "pipeline.h"
 #include "llspatialpartition.h"
 #include "llviewercamera.h"
+#include "llviewerregion.h"
 #include "lldrawpoolwlsky.h"
 #include "lldrawpoolgltfpbr.h"
 #include "llglslshader.h"
@@ -454,7 +455,131 @@ bool allynImagePendingCore(LLViewerTexture* tex, const LLTextureEntry* te, LLVie
 	}
 	return allynStandIn(tex) && allynEntryPending(te, obj);
 }
-void allynSetLoadingUniform(U32 bits, LLViewerObject* obj)
+static void allynAccumulateBox(const LLMatrix4a& mat, const LLVector4a& mn, const LLVector4a& mx, LLVector3& bmin, LLVector3& bmax, bool& any)
+{
+	const F32* a = mn.getF32ptr();
+	const F32* b = mx.getF32ptr();
+	for (S32 c = 0; c < 8; ++c)
+	{
+		LLVector4a corner;
+		corner.set((c & 1) ? b[0] : a[0], (c & 2) ? b[1] : a[1], (c & 4) ? b[2] : a[2]);
+		LLVector4a out;
+		mat.affineTransform(corner, out);
+		LLVector3 p(out.getF32ptr());
+		if (!any)
+		{
+			bmin = p;
+			bmax = p;
+			any = true;
+		}
+		else
+		{
+			for (S32 i = 0; i < 3; ++i)
+			{
+				bmin.mV[i] = llmin(bmin.mV[i], p.mV[i]);
+				bmax.mV[i] = llmax(bmax.mV[i], p.mV[i]);
+			}
+		}
+	}
+}
+static void allynPickSpan(const LLVector3& bmin, const LLVector3& bmax, F32& bottom, F32& span_h, F32& axis)
+{
+	LLVector3 ext = bmax - bmin;
+	S32 ax = VZ;
+	F32 len = ext.mV[VZ];
+	if (ext.mV[VX] > len && ext.mV[VX] > ext.mV[VZ] * 1.35f)
+	{
+		ax = VX;
+		len = ext.mV[VX];
+	}
+	if (ext.mV[VY] > len && ext.mV[VY] > ext.mV[VZ] * 1.35f)
+	{
+		ax = VY;
+		len = ext.mV[VY];
+	}
+	if (len < 0.04f)
+	{
+		len = 0.04f;
+	}
+	bottom = bmin.mV[ax];
+	span_h = len;
+	axis = (F32)ax;
+}
+static bool allynMeshSpan(LLViewerObject* obj, F32& bottom, F32& span_h, F32& axis)
+{
+	LLVOVolume* vol = dynamic_cast<LLVOVolume*>(obj);
+	if (!vol)
+	{
+		return false;
+	}
+	LLVolume* volume = vol->getVolume();
+	if (!volume)
+	{
+		return false;
+	}
+	LLMatrix4a mat;
+	if (vol->isRiggedMesh())
+	{
+		const LLMeshSkinInfo* skin = vol->getSkinInfo();
+		if (!skin)
+		{
+			return false;
+		}
+		mat.loadu(skin->mBindShapeMatrix);
+	}
+	else if (vol->mDrawable && vol->mDrawable->isState(LLDrawable::ANIMATED_CHILD))
+	{
+		mat.setIdentity();
+		mat.applyScale_affine(vol->mDrawable->getScale());
+	}
+	else if (vol->mDrawable)
+	{
+		mat = vol->getRelativeXform();
+	}
+	else
+	{
+		return false;
+	}
+	bool any = false;
+	LLVector3 bmin;
+	LLVector3 bmax;
+	S32 n = volume->getNumVolumeFaces();
+	for (S32 i = 0; i < n; ++i)
+	{
+		const LLVolumeFace& face = volume->getVolumeFace(i);
+		if (!face.mExtents || face.mNumVertices < 3)
+		{
+			continue;
+		}
+		allynAccumulateBox(mat, face.mExtents[0], face.mExtents[1], bmin, bmax, any);
+	}
+	if (!any)
+	{
+		return false;
+	}
+	allynPickSpan(bmin, bmax, bottom, span_h, axis);
+	return true;
+}
+static bool allynExtentSpan(const LLVector4a& emin, const LLVector4a& emax, LLViewerObject* probe, F32& bottom, F32& span_h, F32& axis)
+{
+	LLVector3 bmin(emin.getF32ptr());
+	LLVector3 bmax(emax.getF32ptr());
+	LLVector3 ext = bmax - bmin;
+	if (ext.magVecSquared() < 1.e-6f)
+	{
+		return false;
+	}
+	bool active = probe && probe->mDrawable && probe->mDrawable->isActive();
+	if (!active && probe && probe->getRegion())
+	{
+		LLVector3 origin = probe->getRegion()->getOriginAgent();
+		bmin -= origin;
+		bmax -= origin;
+	}
+	allynPickSpan(bmin, bmax, bottom, span_h, axis);
+	return true;
+}
+void allynSetLoadingUniform(U32 bits, LLViewerObject* obj, const LLVector4a* emin = NULL, const LLVector4a* emax = NULL, LLViewerObject* probe = NULL)
 {
 	LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
 	if (!shader)
@@ -473,31 +598,74 @@ void allynSetLoadingUniform(U32 bits, LLViewerObject* obj)
 	static const LLStaticHashedString kSpan("allyn_span");
 	F32 span_h = 1.f;
 	F32 bottom = -0.5f;
+	F32 axis = 2.f;
 	F32 cam_h = 1.f;
 	LLVector3 cam = LLViewerCamera::getInstance()->getOrigin();
-	if (obj)
+	F32 obj_bottom = bottom;
+	F32 obj_span = span_h;
+	F32 obj_axis = axis;
+	F32 ext_bottom = bottom;
+	F32 ext_span = span_h;
+	F32 ext_axis = axis;
+	bool have_obj = false;
+	bool have_ext = false;
+	if (obj && obj->isAvatar())
 	{
-		F32 sz = obj->getScale().mV[VZ];
+		bottom = -0.95f;
+		span_h = 1.9f;
+		axis = 2.f;
+	}
+	else
+	{
+		if (obj)
+		{
+			have_obj = allynMeshSpan(obj, obj_bottom, obj_span, obj_axis);
+		}
+		if (emin && emax)
+		{
+			have_ext = allynExtentSpan(*emin, *emax, probe ? probe : obj, ext_bottom, ext_span, ext_axis);
+		}
+		if (have_obj && have_ext)
+		{
+			if (ext_span > obj_span * 1.35f)
+			{
+				bottom = ext_bottom;
+				span_h = ext_span;
+				axis = ext_axis;
+			}
+			else
+			{
+				bottom = obj_bottom;
+				span_h = obj_span;
+				axis = obj_axis;
+			}
+		}
+		else if (have_ext)
+		{
+			bottom = ext_bottom;
+			span_h = ext_span;
+			axis = ext_axis;
+		}
+		else if (have_obj)
+		{
+			bottom = obj_bottom;
+			span_h = obj_span;
+			axis = obj_axis;
+		}
+	}
+	LLViewerObject* cam_src = obj ? obj : probe;
+	if (cam_src)
+	{
+		F32 sz = cam_src->getScale().mV[VZ];
 		cam_h = sz < 0.05f ? 0.05f : sz;
-		if (obj->isAvatar())
-		{
-			bottom = -0.95f;
-			span_h = 1.9f;
-		}
-		else if (obj->isRiggedMesh())
-		{
-			bottom = 0.f;
-			span_h = 1.9f;
-		}
-		LLDrawable* drawable = obj->mDrawable;
-		if (drawable && drawable->isActive())
+		if (cam_src->mDrawable && cam_src->mDrawable->isActive())
 		{
 			F32 dist = cam_h < 1.f ? 4.f : cam_h * 4.f;
 			cam.set(0.f, -dist, 0.f);
 		}
 	}
 	shader->uniform3f(kCam, cam.mV[0], cam.mV[1], cam.mV[2]);
-	shader->uniform2f(kSpan, bottom, span_h);
+	shader->uniform3f(kSpan, bottom, span_h, axis);
 }
 struct AllynLoadState
 {
@@ -983,7 +1151,17 @@ U32 allynMarkTextureLoading(const LLDrawInfo& params)
 	{
 		bits = 1u;
 	}
-	allynSetLoadingUniform(bits, obj);
+	LLViewerObject* probe = obj;
+	LLSpatialGroup* group = params.mGroup.get();
+	if (!probe && group && group->getElementCount() > 0)
+	{
+		LLDrawable* drawable = (LLDrawable*)(*group->getDataBegin())->getDrawable();
+		if (drawable)
+		{
+			probe = drawable->getVObj();
+		}
+	}
+	allynSetLoadingUniform(bits, obj, &params.mExtents[0], &params.mExtents[1], probe);
 	return bits;
 }
 void LLRenderPass::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL batch_textures)
