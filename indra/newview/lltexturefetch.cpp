@@ -1997,6 +1997,26 @@ bool LLTextureFetchWorker::doWork(S32 param)
 					setState(INIT);
 					return false;
 				}
+				else if (!mHaveAllData
+					&& mFormattedImage.notNull()
+					&& mFormattedImage->getDataSize() > 0
+					&& !mUrl.empty()
+					&& mCanUseHTTP
+					&& mRetryAttempt < 3)
+				{
+					S32 have = mFormattedImage->getDataSize();
+					S32 want = have + 262144;
+					if (want > mDesiredSize)
+					{
+						mDesiredSize = want;
+					}
+					++mRetryAttempt;
+					mDecoded = FALSE;
+					LL_WARNS(LOG_TXT) << mID << ": partial J2C decode failed at " << have << " bytes, fetching the rest" << LL_ENDL;
+					setPriority(LLWorkerThread::PRIORITY_HIGH | mWorkPriority);
+					setState(SEND_HTTP_REQ);
+					return false;
+				}
 				else
 				{
 					setState(DONE);
@@ -2383,6 +2403,10 @@ void LLTextureFetchWorker::callbackDecoded(bool success, LLImageRaw* raw, LLImag
 		mAuxImage = aux;
 		S32 previous_discard = mFinestDecoded;
 		mDecodedDiscard = mFormattedImage->getDiscardLevel();
+		if (mDecodedDiscard < mDesiredDiscard)
+		{
+			LL_WARNS_ONCE(LOG_TXT) << "Decoded higher resolution than requested" << LL_ENDL;
+		}
 		F32 decode_seconds = 0.f;
 		if (mDiagCompleteDiscard != mDecodedDiscard)
 		{

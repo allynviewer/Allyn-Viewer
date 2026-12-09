@@ -1146,19 +1146,24 @@ void LLDrawPoolBump::renderBump(U32 type, U32 mask)
 }
 void LLDrawPoolBump::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL batch_textures)
 {
-	if (LLGLSLShader::sCurBoundShaderPtr)
-	{
-		LLPBRGraphics::bindDraw(LLGLSLShader::sCurBoundShaderPtr, params.mFace);
-	}
 	applyModelMatrix(params);
 	bool tex_setup = false;
 	if (batch_textures && params.mTextureList.size() > 1)
 	{
 		for (U32 i = 0; i < params.mTextureList.size(); ++i)
 		{
-			if (params.mTextureList[i].notNull())
+			LLViewerTexture* tex = params.mTextureList[i].get();
+			if (tex && tex->isMissingAsset())
 			{
-				gGL.getTexUnit(i)->bind(params.mTextureList[i], TRUE);
+				tex = LLViewerFetchedTexture::sWhiteImagep.get();
+				if (!tex)
+				{
+					tex = LLViewerFetchedTexture::sDefaultImagep.get();
+				}
+			}
+			if (tex)
+			{
+				gGL.getTexUnit(i)->bind(tex, TRUE);
 			}
 		}
 	}
@@ -1190,9 +1195,18 @@ void LLDrawPoolBump::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL 
 		}
 		if (mShiny && mVertexShaderLevel > 1 && texture)
 		{
-			if (params.mTexture.notNull())
+			LLViewerTexture* tex = params.mTexture.get();
+			if (tex && tex->isMissingAsset())
 			{
-				gGL.getTexUnit(diffuse_channel)->bind(params.mTexture) ;
+				tex = LLViewerFetchedTexture::sWhiteImagep.get();
+				if (!tex)
+				{
+					tex = LLViewerFetchedTexture::sDefaultImagep.get();
+				}
+			}
+			if (tex)
+			{
+				gGL.getTexUnit(diffuse_channel)->bind(tex) ;
 				params.mTexture->addTextureStats(params.mVSize);
 			}
 			else
@@ -1200,6 +1214,10 @@ void LLDrawPoolBump::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL 
 				gGL.getTexUnit(diffuse_channel)->unbind(LLTexUnit::TT_TEXTURE);
 			}
 		}
+	}
+	if (LLGLSLShader::sCurBoundShaderPtr)
+	{
+		LLPBRGraphics::bindDraw(LLGLSLShader::sCurBoundShaderPtr, params.mFace);
 	}
 	allynMarkTextureLoading(params);
 	if (params.mGroup)

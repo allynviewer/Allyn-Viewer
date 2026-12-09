@@ -2646,8 +2646,8 @@ Offer a teleport?
 			<button name="Profile" text="Profil"/>
 		</form>
 	</notification>
-	<notification name="FriendshipAccepted">[NAME_SLURL] hat Ihr Freundschaftsangebot akzeptiert.</notification>
-	<notification name="FriendshipDeclined">[NAME_SLURL] hat Ihr Freundschaftsangebot abgelehnt.</notification>
+	<notification name="FriendshipAccepted">[NAME] hat Ihr Freundschaftsangebot akzeptiert.</notification>
+	<notification name="FriendshipDeclined">[NAME] hat Ihr Freundschaftsangebot abgelehnt.</notification>
 	<notification name="FriendshipDissolved">[NAME] hat Ihr Freundschaftsangebot abgelehnt.</notification>
 	<notification name="OfferCallingCard">
 		[NAME] bietet Ihnen eine Visitenkarte an.

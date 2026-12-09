@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2006&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -26,7 +27,6 @@
 #include "linden_common.h"
 #include "llimagej2coj.h"
 #include "openjpeg.h"
-#include "lltimer.h"
 LLImageJ2CImpl* fallbackCreateLLImageJ2CImpl()
 {
 	return new LLImageJ2COJ();
@@ -67,10 +67,6 @@ void info_callback(const char* msg, void*)
 {
 	LL_DEBUGS() << "LLImageJ2COJ: " << chomp(msg) << LL_ENDL;
 }
-int ceildivpow2(int a, int b)
-{
-	return (a + (1 << b) - 1) >> b;
-}
 LLImageJ2COJ::LLImageJ2COJ()
 	: LLImageJ2CImpl()
 {
@@ -80,10 +76,9 @@ LLImageJ2COJ::~LLImageJ2COJ()
 }
 BOOL LLImageJ2COJ::decodeImpl(LLImageJ2C &base, LLImageRaw &raw_image, F32 decode_time, S32 first_channel, S32 max_channel_count)
 {
-	LLTimer decode_timer;
 	U8* c_data = base.getData();
-	size_t c_size =  base.getDataSize();
-	size_t position = 0;
+	S32 c_size = base.getDataSize();
+	S32 position = 0;
 	while (position < 1024 && position < (c_size - 7))
 	{
 		if (c_data[position] == 0xff && c_data[position + 1] == 0x64)
@@ -91,7 +86,7 @@ BOOL LLImageJ2COJ::decodeImpl(LLImageJ2C &base, LLImageRaw &raw_image, F32 decod
 			U8 high_byte = c_data[position + 2];
 			U8 low_byte = c_data[position + 3];
 			S32 c_length = (high_byte * 256) + low_byte;
-			if (c_length > 200)
+			if (c_length > 200 || c_length < 4)
 			{
 				break;
 			}
@@ -103,10 +98,17 @@ BOOL LLImageJ2COJ::decodeImpl(LLImageJ2C &base, LLImageRaw &raw_image, F32 decod
 			{
 				break;
 			}
-			raw_image.mComment.assign((char*)c_data + position + 6, c_length - 4);
+			raw_image.mComment.assign((char*)(c_data + position + 6), c_length - 4);
 			break;
 		}
 		++position;
+	}
+	S32 data_size = base.getDataSize();
+	S32 max_bytes = base.getMaxBytes() ? base.getMaxBytes() : data_size;
+	S32 reduce = base.getDiscardLevel();
+	if (reduce < 0)
+	{
+		reduce = 0;
 	}
 	opj_dparameters_t parameters;
 	opj_event_mgr_t event_mgr = { };
@@ -117,37 +119,33 @@ BOOL LLImageJ2COJ::decodeImpl(LLImageJ2C &base, LLImageRaw &raw_image, F32 decod
 	event_mgr.warning_handler = warning_callback;
 	event_mgr.info_handler = info_callback;
 	opj_set_default_decoder_parameters(&parameters);
-	parameters.cp_reduce = base.getRawDiscardLevel();
-	if(parameters.cp_reduce == 0 && *(U16*)(base.getData() + base.getDataSize() - 2) != 0xD9FF)
-	{
-		bool failed = true;
-		for(S32 i = base.getDataSize()-1; i > 42; --i)
-		{
-			if(base.getData()[i] != 0x00)
-			{
-				failed = *(U16*)(base.getData()+i-1) != 0xD9FF;
-				break;
-			}
-		}
-		if(failed)
-		{
-			opj_image_destroy(image);
-			base.decodeFailed();
-			return TRUE;
-		}
-	}
+	parameters.cp_reduce = reduce;
 	dinfo = opj_create_decompress(CODEC_J2K);
 	opj_set_event_mgr((opj_common_ptr)dinfo, &event_mgr, stderr);
 	opj_setup_decoder(dinfo, &parameters);
-	cio = opj_cio_open((opj_common_ptr)dinfo, base.getData(), base.getDataSize());
+	cio = opj_cio_open((opj_common_ptr)dinfo, c_data, max_bytes);
 	image = opj_decode(dinfo, cio);
 	opj_cio_close(cio);
-	if(dinfo)
+	if (dinfo)
 	{
 		opj_destroy_decompress(dinfo);
 	}
-	if(!image || !image->numcomps)
+	U32 image_channels = 0;
+	if (image)
 	{
+		image_channels = (U32)image->numcomps;
+	}
+	S32 channels = (S32)image_channels - first_channel;
+	if (channels > max_channel_count)
+	{
+		channels = max_channel_count;
+	}
+	if (!image || !image->numcomps)
+	{
+		if (channels > 0 && raw_image.getComponents() != channels)
+		{
+			raw_image.resize(raw_image.getWidth(), raw_image.getHeight(), (S8)channels);
+		}
 		LL_DEBUGS("Texture") << "ERROR -> decodeImpl: failed to decode image!" << LL_ENDL;
 		if (image)
 		{
@@ -156,44 +154,26 @@ BOOL LLImageJ2COJ::decodeImpl(LLImageJ2C &base, LLImageRaw &raw_image, F32 decod
 		base.decodeFailed();
 		return TRUE;
 	}
-	for (S32 i = 0; i < image->numcomps; i++)
+	S32 comp_width = image->comps[0].w;
+	S32 f = image->comps[0].factor;
+	S32 width = image->comps[0].w;
+	S32 height = image->comps[0].h;
+	if (channels < 1)
 	{
-		if (image->comps[i].factor != base.getRawDiscardLevel())
-		{
-			opj_image_destroy(image);
-			base.decodeFailed();
-			return TRUE;
-		}
-	}
-	if(image->numcomps <= first_channel)
-	{
-		LL_WARNS("Texture") << "trying to decode more channels than are present in image: numcomps: " << image->numcomps << " first_channel: " << first_channel << LL_ENDL;
-		if (image)
-		{
-			opj_image_destroy(image);
-		}
+		opj_image_destroy(image);
 		base.decodeFailed();
 		return TRUE;
 	}
-	S32 img_components = image->numcomps;
-	S32 channels = img_components - first_channel;
-	if( channels > max_channel_count )
-		channels = max_channel_count;
-	S32 comp_width = image->comps[0].w;
-	S32 f=image->comps[0].factor;
-	S32 width = ceildivpow2(image->x1 - image->x0, f);
-	S32 height = ceildivpow2(image->y1 - image->y0, f);
-	raw_image.resize(width, height, channels);
+	raw_image.resize((U16)width, (U16)height, (S8)channels);
 	U8 *rawp = raw_image.getData();
 	if (!rawp)
 	{
 		opj_image_destroy(image);
 		base.setLastError("Memory error");
 		base.decodeFailed();
-		return true;
+		return TRUE;
 	}
-	for (S32 comp = first_channel, dest=0; comp < first_channel + channels;
-		comp++, dest++)
+	for (S32 comp = first_channel, dest = 0; comp < first_channel + channels; comp++, dest++)
 	{
 		if (image->comps[comp].data)
 		{
@@ -202,22 +182,18 @@ BOOL LLImageJ2COJ::decodeImpl(LLImageJ2C &base, LLImageRaw &raw_image, F32 decod
 			{
 				for (S32 x = 0; x < width; x++)
 				{
-					rawp[offset] = image->comps[comp].data[y*comp_width + x];
+					rawp[offset] = image->comps[comp].data[y * comp_width + x];
 					offset += channels;
 				}
 			}
 		}
 		else
 		{
-			LL_DEBUGS("Texture") << "ERROR -> decodeImpl: failed to decode image! (NULL comp data - OpenJPEG bug)" << LL_ENDL;
-			if (image)
-			{
-				opj_image_destroy(image);
-			}
+			LL_DEBUGS("Texture") << "ERROR -> decodeImpl: failed! (OpenJPEG bug)" << LL_ENDL;
 			base.decodeFailed();
-			return TRUE;
 		}
 	}
+	base.setDiscardLevel((S8)f);
 	opj_image_destroy(image);
 	return TRUE;
 }

@@ -55,8 +55,6 @@
 #include "lldrawpoolgltfpbr.h"
 #include "llreflectionprobe.h"
 #include "llgltfmaterial.h"
-#include <algorithm>
-#include <vector>
 extern LLVector3 getSunDir();
 BOOL LLDrawPoolAlpha::sShowDebugAlpha = FALSE;
 static BOOL deferred_render = FALSE;
@@ -286,18 +284,6 @@ void LLDrawPoolAlpha::renderAlphaHighlight(U32 mask)
 		}
 	}
 }
-static F32 allynAlphaDistance(const LLDrawInfo& params)
-{
-	const LLVector3 origin = LLViewerCamera::getInstance()->getOrigin();
-	if (params.mFace && params.mFace->getViewerObject())
-	{
-		return (params.mFace->getViewerObject()->getPositionAgent() - origin).magVecSquared();
-	}
-	const LLVector4a& min_extent = params.mExtents[0];
-	const LLVector4a& max_extent = params.mExtents[1];
-	LLVector3 center((min_extent[0] + max_extent[0]) * 0.5f, (min_extent[1] + max_extent[1]) * 0.5f, (min_extent[2] + max_extent[2]) * 0.5f);
-	return (center - origin).magVecSquared();
-}
 void LLDrawPoolAlpha::renderAlpha(U32 mask, S32 pass)
 {
 	LLGLState<GL_LIGHTING> light_state;
@@ -320,15 +306,12 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, S32 pass)
 			LL_RECORD_BLOCK_TIME(FTM_RENDER_ALPHA_GROUP_LOOP);
 			bool disable_cull = is_particle_or_hud_particle;
 			LLGLDisable<GL_CULL_FACE> cull(disable_cull);
-			static std::vector<LLDrawInfo*> pbr_sorted;
-			pbr_sorted.clear();
-			size_t pbr_cursor = 0;
 			U32 pbr_mask = LLVertexBuffer::MAP_VERTEX | LLVertexBuffer::MAP_NORMAL | LLVertexBuffer::MAP_TEXCOORD0 | LLVertexBuffer::MAP_COLOR | LLVertexBuffer::MAP_TANGENT;
 			auto draw_pbr = [&](LLDrawInfo& info)
 			{
 				if (!gDeferredPBRProgram.mProgramObject)
 				{
-					return;
+					return false;
 				}
 				if (current_shader)
 				{
@@ -365,25 +348,8 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, S32 pass)
 					pushBatch(info, pbr_mask, TRUE, FALSE);
 				}
 				gDeferredPBRProgram.unbind();
+				return true;
 			};
-			if (deferred_render && !depth_only && gDeferredPBRProgram.mProgramObject)
-			{
-				LLSpatialGroup::draw_map_t::iterator pbr_it = group->mDrawMap.find(LLRenderPass::PASS_GLTF_PBR_BLEND);
-				if (pbr_it != group->mDrawMap.end())
-				{
-					for (LLSpatialGroup::drawmap_elem_t::iterator pbr_k = pbr_it->second.begin(); pbr_k != pbr_it->second.end(); ++pbr_k)
-					{
-						if (pbr_k->notNull())
-						{
-							pbr_sorted.push_back(pbr_k->get());
-						}
-					}
-					std::sort(pbr_sorted.begin(), pbr_sorted.end(), [](const LLDrawInfo* lhs, const LLDrawInfo* rhs)
-					{
-						return allynAlphaDistance(*lhs) > allynAlphaDistance(*rhs);
-					});
-				}
-			}
 			LLSpatialGroup::draw_map_t::iterator alpha_it = group->mDrawMap.find(LLRenderPass::PASS_ALPHA);
 			if (gPipeline.hasRenderType(LLPipeline::RENDER_TYPE_PASS_ALPHA) && alpha_it != group->mDrawMap.end())
 			{
@@ -391,13 +357,14 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, S32 pass)
 			for (LLSpatialGroup::drawmap_elem_t::iterator k = draw_info.begin(); k != draw_info.end(); ++k)
 			{
 				LLDrawInfo& params = **k;
-				if (!pbr_sorted.empty())
+				if (deferred_render && !depth_only)
 				{
-					F32 classic_dist = allynAlphaDistance(params);
-					while (pbr_cursor < pbr_sorted.size() && allynAlphaDistance(*pbr_sorted[pbr_cursor]) >= classic_dist)
+					const LLTextureEntry* pbr_te = params.mFace ? params.mFace->getTextureEntry() : NULL;
+					LLGLTFMaterial* pbr_mat = pbr_te ? pbr_te->getGLTFMaterial() : NULL;
+					if (pbr_mat && pbr_mat->mReady && pbr_mat->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND
+						&& draw_pbr(params))
 					{
-						draw_pbr(*pbr_sorted[pbr_cursor]);
-						++pbr_cursor;
+						continue;
 					}
 				}
 				if(depth_only)
@@ -503,16 +470,25 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, S32 pass)
 				bool tex_setup = false;
 				if(!use_shaders || params.mTextureList.size() <= 1)
 				{
-					if (params.mTexture.notNull())
+					LLViewerTexture* tex = params.mTexture.get();
+					if (tex && tex->isMissingAsset())
+					{
+						tex = LLViewerFetchedTexture::sWhiteImagep.get();
+						if (!tex)
+						{
+							tex = LLViewerFetchedTexture::sDefaultImagep.get();
+						}
+					}
+					if (tex)
 					{
 						params.mTexture->addTextureStats(params.mVSize);
 						if (use_shaders && mat && current_shader)
 						{
-							current_shader->bindTexture(LLShaderMgr::DIFFUSE_MAP, params.mTexture);
+							current_shader->bindTexture(LLShaderMgr::DIFFUSE_MAP, tex);
 						}
 						else
 						{
-							gGL.getTexUnit(0)->bind(params.mTexture, TRUE);
+							gGL.getTexUnit(0)->bind(tex, TRUE);
 						}
 						if (params.mTextureMatrix)
 						{
@@ -560,11 +536,6 @@ void LLDrawPoolAlpha::renderAlpha(U32 mask, S32 pass)
 					gGL.matrixMode(LLRender::MM_MODELVIEW);
 				}
 			}
-			}
-			while (pbr_cursor < pbr_sorted.size())
-			{
-				draw_pbr(*pbr_sorted[pbr_cursor]);
-				++pbr_cursor;
 			}
 		}
 	}

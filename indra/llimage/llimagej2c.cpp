@@ -198,6 +198,7 @@ BOOL LLImageJ2C::decodeChannels(LLImageRaw *raw_imagep, F32 decode_time, S32 fir
 {
 	BOOL res = TRUE;
 	resetLastError();
+	mDecoding = TRUE;
 	if (!getData() || (getDataSize() < 16))
 	{
 		setLastError("LLImageJ2C uninitialized");
@@ -206,7 +207,6 @@ BOOL LLImageJ2C::decodeChannels(LLImageRaw *raw_imagep, F32 decode_time, S32 fir
 	else
 	{
 		updateRawDiscardLevel();
-		mDecoding = TRUE;
 		res = mImpl->decodeImpl(*this, *raw_imagep, decode_time, first_channel, max_channel_count);
 	}
 	if (res)
@@ -214,11 +214,17 @@ BOOL LLImageJ2C::decodeChannels(LLImageRaw *raw_imagep, F32 decode_time, S32 fir
 		if (!mDecoding)
 		{
 			raw_imagep->deleteData();
+			res = FALSE;
 		}
 		else
 		{
 			mDecoding = FALSE;
 		}
+	}
+	else if (mDecoding)
+	{
+		LL_WARNS() << "decodeImpl failed but mDecoding is true" << LL_ENDL;
+		mDecoding = FALSE;
 	}
 	if (!mLastError.empty())
 	{

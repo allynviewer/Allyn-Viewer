@@ -1198,7 +1198,7 @@ void LLDrawPoolAvatar::getRiggedGeometry(LLFace* face, LLPointer<LLVertexBuffer>
 {
 	face->setGeomIndex(0);
 	face->setIndicesIndex(0);
-		face->setTextureIndex(255);
+		face->setTextureIndex(0);
 		if (buffer.isNull() || buffer->getTypeMask() != data_mask || !buffer->isWriteable())
 		{
 			if (sShaderLevel > 0)

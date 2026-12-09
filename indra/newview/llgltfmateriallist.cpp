@@ -31,6 +31,7 @@
 #include "llface.h"
 #include "llreflectionprobe.h"
 #include "llviewertexture.h"
+#include "imageids.h"
 #include "llrender.h"
 #include <nlohmann/json.hpp>
 #include <map>
@@ -215,9 +216,11 @@ LLGLTFMaterial* LLGLTFMaterialList::findMaterial(const LLUUID& id) const
 	return it->second.mat;
 }
 static const LLUUID kBlankPBRMaterial("968cbad0-4dad-d64e-71b5-72bf13ad051a");
+static const LLUUID kTransparentTexture("8dcd4a48-2d37-4909-9f78-f7a9eb4ef903");
+static const LLUUID kInvisibleTexture("e97cf410-8e61-7005-ec06-629eba4cd1fb");
 LLGLTFMaterial* LLGLTFMaterialList::getMaterial(const LLUUID& id)
 {
-	if (id.isNull())
+	if (id.isNull() || id == kTransparentTexture || id == kInvisibleTexture || id == IMG_DEFAULT || id == IMG_DEFAULT_AVATAR)
 	{
 		return NULL;
 	}
@@ -402,10 +405,22 @@ void LLPBRGraphics::bindDraw(LLGLSLShader* shader, LLFace* face)
 		return;
 	}
 	LLViewerTexture* white = LLViewerFetchedTexture::sWhiteImagep.get();
-	LLViewerTexture* base = face->getTexture(LLRender::DIFFUSE_MAP);
-	LLViewerTexture* normal = face->getTexture(LLRender::NORMAL_MAP);
-	LLViewerTexture* orm = face->getTexture(LLRender::SPECULAR_MAP);
-	LLViewerTexture* emissive = face->getTexture(LLRender::EMISSIVE_MAP);
+	if (!white)
+	{
+		white = LLViewerFetchedTexture::sDefaultImagep.get();
+	}
+	auto usable = [](LLViewerTexture* image) -> LLViewerTexture*
+	{
+		if (!image || image->isMissingAsset())
+		{
+			return NULL;
+		}
+		return image;
+	};
+	LLViewerTexture* base = usable(face->getTexture(LLRender::DIFFUSE_MAP));
+	LLViewerTexture* normal = usable(face->getTexture(LLRender::NORMAL_MAP));
+	LLViewerTexture* orm = usable(face->getTexture(LLRender::SPECULAR_MAP));
+	LLViewerTexture* emissive = usable(face->getTexture(LLRender::EMISSIVE_MAP));
 	if (!base)
 	{
 		base = white;

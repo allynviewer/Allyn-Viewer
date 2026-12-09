@@ -603,10 +603,30 @@ BOOL LLVOVolume::isVisible() const
 }
 static bool sharedPlaceholder(const LLViewerTexture* image)
 {
-	return !image
+	if (!image
 		|| image == LLViewerFetchedTexture::sWhiteImagep.get()
 		|| image == LLViewerFetchedTexture::sDefaultImagep.get()
-		|| image == LLViewerTexture::sNullImagep.get();
+		|| image == LLViewerFetchedTexture::sMissingAssetImagep.get()
+		|| image == LLViewerTexture::sNullImagep.get())
+	{
+		return true;
+	}
+	const LLViewerFetchedTexture* fetched = dynamic_cast<const LLViewerFetchedTexture*>(image);
+	if (fetched && fetched->isMissingAsset())
+	{
+		return true;
+	}
+	const LLUUID& id = image->getID();
+	return id.isNull() || id == IMG_DEFAULT || id == IMG_DEFAULT_AVATAR || id == IMG_INVISIBLE;
+}
+static LLViewerTexture* pbrWhite()
+{
+	LLViewerTexture* white = LLViewerFetchedTexture::sWhiteImagep.get();
+	if (!white)
+	{
+		white = LLViewerFetchedTexture::sDefaultImagep.get();
+	}
+	return white;
 }
 static bool pbrMapUsable(const LLUUID& tex_id, const LLUUID& material_id)
 {
@@ -653,10 +673,8 @@ static void streamPBRMap(LLVOVolume* vol, LLViewerTexture* image, F32 vsize)
 	{
 		image->setBoostLevel(want);
 	}
-	if (vsize > 0.f)
-	{
-		image->addTextureStats(vsize);
-	}
+	F32 stats = llmax(vsize, 64.f * 64.f);
+	image->addTextureStats(stats);
 }
 
 static void streamClassicFace(LLVOVolume* vol, LLFace* face, LLTextureEntry* te, LLViewerTexture* classic, F32 fetch_size)
@@ -720,9 +738,14 @@ static bool restoreClassicFace(LLVOVolume* vol, LLFace* face, LLTextureEntry* te
 {
 	bool changed = false;
 	te->setGLTFMaterial(NULL);
-	if (face->getTexture() != classic)
+	LLViewerTexture* shown = classic;
+	if (sharedPlaceholder(shown))
 	{
-		face->setTexture(classic);
+		shown = pbrWhite();
+	}
+	if (shown && face->getTexture() != shown)
+	{
+		face->setTexture(shown);
 		changed = true;
 		if (vol->mDrawable.notNull())
 		{
@@ -837,6 +860,57 @@ static void noteDrawnTexture(LLVOVolume* vol, LLViewerTexture* image, F32 vsize)
 		image->addTextureStats(vsize);
 	}
 }
+static bool pinkWatchObject(const LLUUID& id)
+{
+	static const LLUUID kPinkObjA("4f4029a8-6920-be11-a745-467924edbf68");
+	static const LLUUID kPinkObjB("fc6fea2c-baa3-eddd-dcf8-2c7c389887ee");
+	return id == kPinkObjA || id == kPinkObjB;
+}
+static void pinkFaceLog(LLVOVolume* vol, LLFace* face, S32 index, LLTextureEntry* te, LLViewerTexture* classic, LLViewerTexture* base, LLGLTFMaterial* mat, U32 want_pool, const char* stage)
+{
+	static U32 pink_face_logs = 0;
+	if (!vol || !face || !te || !pinkWatchObject(vol->getID()) || pink_face_logs >= 120)
+	{
+		return;
+	}
+	++pink_face_logs;
+	LLUUID classic_id = classic ? classic->getID() : LLUUID::null;
+	LLUUID base_id = base ? base->getID() : LLUUID::null;
+	LLUUID shown_id = face->getTexture() ? face->getTexture()->getID() : LLUUID::null;
+	bool classic_missing = false;
+	LLViewerFetchedTexture* classic_fetched = LLViewerTextureManager::staticCastToFetchedTexture(classic, FALSE);
+	if (classic_fetched)
+	{
+		classic_missing = classic_fetched->isMissingAsset();
+	}
+	bool base_missing = false;
+	LLViewerFetchedTexture* base_fetched = LLViewerTextureManager::staticCastToFetchedTexture(base, FALSE);
+	if (base_fetched)
+	{
+		base_missing = base_fetched->isMissingAsset();
+	}
+	S32 alpha_mode = -1;
+	if (mat)
+	{
+		alpha_mode = (S32)mat->mAlphaMode;
+	}
+	LL_WARNS("PinkFace") << "stage=" << stage
+		<< " obj=" << vol->getID()
+		<< " te=" << index
+		<< " mat=" << te->getGLTFMaterialId()
+		<< " ready=" << ((mat && mat->mReady) ? 1 : 0)
+		<< " amode=" << alpha_mode
+		<< " pbrprog=" << (gDeferredPBRProgram.mProgramObject ? 1 : 0)
+		<< " pool=" << face->getPoolType()
+		<< " want=" << want_pool
+		<< " idx=" << (S32)face->getTextureIndex()
+		<< " classic=" << classic_id
+		<< " classic_miss=" << (classic_missing ? 1 : 0)
+		<< " base=" << base_id
+		<< " base_miss=" << (base_missing ? 1 : 0)
+		<< " shown=" << shown_id
+		<< LL_ENDL;
+}
 static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize)
 {
 	if (!vol || !face)
@@ -867,6 +941,7 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 	{
 		bool changed = restoreClassicFace(vol, face, te, classic);
 		streamClassicFace(vol, face, te, classic, fetch_size);
+		pinkFaceLog(vol, face, index, te, classic, NULL, NULL, face->getPoolType(), "classic");
 		rebuildWornFace(vol, changed);
 		return;
 	}
@@ -884,16 +959,25 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 		{
 			changed = true;
 		}
-		if (sharedPlaceholder(face->getTexture()) && classic && !sharedPlaceholder(classic))
+		LLViewerTexture* waiting = classic;
+		if (sharedPlaceholder(waiting))
 		{
-			face->setTexture(classic);
+			waiting = pbrWhite();
+		}
+		if (waiting && face->getTexture() != waiting)
+		{
+			face->setTexture(waiting);
 			changed = true;
 			if (vol->mDrawable.notNull())
 			{
 				gPipeline.markTextured(vol->mDrawable);
 			}
 		}
-		streamClassicFace(vol, face, te, classic, fetch_size);
+		if (!sharedPlaceholder(classic))
+		{
+			streamClassicFace(vol, face, te, classic, fetch_size);
+		}
+		pinkFaceLog(vol, face, index, te, classic, waiting, mat, pool, "wait");
 		rebuildWornFace(vol, changed);
 		return;
 	}
@@ -915,8 +999,15 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 	}
 	if (!base)
 	{
-		base = classic;
-		streamClassicFace(vol, face, te, classic, fetch_size);
+		if (!sharedPlaceholder(classic))
+		{
+			base = classic;
+			streamClassicFace(vol, face, te, classic, fetch_size);
+		}
+		else
+		{
+			base = pbrWhite();
+		}
 	}
 	bool face_changed = false;
 	if (face->getTexture() != base)
@@ -947,7 +1038,12 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 	U32 want_pool = shown ? LLPipeline::getPoolTypeFromTE(te, shown) : 0;
 	if (want_pool != 0 && face->getPoolType() != want_pool)
 	{
+		face->setPoolType(want_pool);
 		face_changed = true;
+		if (vol->mDrawable.notNull())
+		{
+			gPipeline.markTextured(vol->mDrawable);
+		}
 	}
 	if (!sharedPlaceholder(classic) && classic != base && classic != normal && classic != orm && classic != emissive && classic->getTotalNumFaces() == 0)
 	{
@@ -973,6 +1069,7 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 			face_changed = true;
 		}
 	}
+	pinkFaceLog(vol, face, index, te, classic, base, mat, want_pool, "ready");
 	rebuildWornFace(vol, face_changed);
 }
 void LLVOVolume::updateTextureVirtualSize(bool forced)
@@ -1378,6 +1475,11 @@ void LLVOVolume::notifyMeshLoaded()
 {
 	mSculptChanged = TRUE;
 	gPipeline.markRebuild(mDrawable, LLDrawable::REBUILD_GEOMETRY, TRUE);
+	if (getVolume() && (S32)getNumTEs() != getVolume()->getNumFaces())
+	{
+		setNumTEs(getVolume()->getNumFaces());
+	}
+	applyRenderMaterials();
     if (getAvatar() && !isAnimatedObject())
     {
         getAvatar()->addAttachmentOverridesForObject(this);
@@ -4330,14 +4432,23 @@ LLAttachmentBridge::LLAttachmentBridge(LLDrawable* drawablep, LLViewerRegion* re
 }
 bool can_batch_texture(const LLFace* facep)
 {
-	static const LLCachedControl<bool> alt_batching("SHAltBatching",true);
-	if(!alt_batching)
-	{
-	if (facep->getTextureEntry()->getBumpmap())
+	const LLTextureEntry* te = facep ? facep->getTextureEntry() : NULL;
+	if (!te)
 	{
 		return false;
 	}
-	if (facep->getTextureEntry()->getMaterialParams().notNull())
+	if (te->getGLTFMaterialId().notNull() || te->getGLTFMaterial())
+	{
+		return false;
+	}
+	static const LLCachedControl<bool> alt_batching("SHAltBatching",true);
+	if(!alt_batching)
+	{
+	if (te->getBumpmap())
+	{
+		return false;
+	}
+	if (te->getMaterialParams().notNull())
 	{
 		return false;
 	}
@@ -4348,11 +4459,11 @@ bool can_batch_texture(const LLFace* facep)
 	}
 	else
 	{
-	if (facep->getPoolType() == LLDrawPool::POOL_BUMP && (facep->getTextureEntry()->getBumpmap() > 0 && facep->getTextureEntry()->getBumpmap() < 18))
+	if (facep->getPoolType() == LLDrawPool::POOL_BUMP && (te->getBumpmap() > 0 && te->getBumpmap() < 18))
 	{
 		return false;
 	}
-	if (LLPipeline::sRenderDeferred && (facep->getPoolType() == LLDrawPool::POOL_ALPHA || facep->getPoolType() == LLDrawPool::POOL_MATERIALS) && facep->getTextureEntry()->getMaterialParams().notNull())
+	if (LLPipeline::sRenderDeferred && (facep->getPoolType() == LLDrawPool::POOL_ALPHA || facep->getPoolType() == LLDrawPool::POOL_MATERIALS) && te->getMaterialParams().notNull())
 	{
 		return false;
 	}
@@ -5842,6 +5953,7 @@ void LLVolumeGeometryManager::genDrawInfo(LLSpatialGroup* group, U32 mask, LLFac
 			}
 			else
 			{
+				facep->setTextureIndex(0);
 				while (i != end_faces &&
 					(LLPipeline::sTextureBindTest ||
 						(distance_sort ||
@@ -5851,7 +5963,7 @@ void LLVolumeGeometryManager::genDrawInfo(LLSpatialGroup* group, U32 mask, LLFac
 				{
 					facep = *i;
 					facep->mDrawInfo = NULL;
-					facep->setTextureIndex(255);
+					facep->setTextureIndex(0);
 					if (geom_count + facep->getGeomCount() > max_vertices)
 					{
 						break;
@@ -5924,7 +6036,7 @@ void LLVolumeGeometryManager::genDrawInfo(LLSpatialGroup* group, U32 mask, LLFac
 			else
 			{
 				facep->mDrawInfo = NULL;
-				facep->setTextureIndex(255);
+				facep->setTextureIndex(0);
 				while (i != end_faces &&
 					(LLPipeline::sTextureBindTest ||
 						(distance_sort ||
@@ -5938,7 +6050,7 @@ void LLVolumeGeometryManager::genDrawInfo(LLSpatialGroup* group, U32 mask, LLFac
 						break;
 					}
 					facep->mDrawInfo = NULL;
-					facep->setTextureIndex(255);
+					facep->setTextureIndex(0);
 					flexi = flexi || facep->getViewerObject()->getVolume()->isUnique();
 					index_count += facep->getIndicesCount();
 					geom_count += facep->getGeomCount();
@@ -6019,10 +6131,6 @@ void LLVolumeGeometryManager::genDrawInfo(LLSpatialGroup* group, U32 mask, LLFac
 						if (gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_MASK)
 						{
 							pbr_pass = LLRenderPass::PASS_GLTF_PBR_ALPHA_MASK;
-						}
-						else if (gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND || pbr_te->getColor().mV[3] < 0.999f)
-						{
-							pbr_pass = LLRenderPass::PASS_GLTF_PBR_BLEND;
 						}
 					}
 					else if (facep->getPoolType() == LLDrawPool::POOL_GLTF_PBR_ALPHA_MASK)

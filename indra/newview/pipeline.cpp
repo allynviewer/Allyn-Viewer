@@ -2113,17 +2113,13 @@ U32 LLPipeline::getPoolTypeFromTE(const LLTextureEntry* te, LLViewerTexture* ima
 		return 0;
 	}
 	LLGLTFMaterial* gltf = te->getGLTFMaterial();
-	if (gltf && gltf->mReady && gDeferredPBRProgram.mProgramObject)
+	if (!gltf && te->getGLTFMaterialId().notNull() && !LLGLTFMaterialList::destroyed())
 	{
-		if (gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_MASK)
+		gltf = LLGLTFMaterialList::instance().findMaterial(te->getGLTFMaterialId());
+		if (gltf && !gltf->mReady)
 		{
-			return LLDrawPool::POOL_GLTF_PBR_ALPHA_MASK;
+			gltf = NULL;
 		}
-		if (gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND)
-		{
-			return LLDrawPool::POOL_ALPHA;
-		}
-		return LLDrawPool::POOL_GLTF_PBR;
 	}
 	LLMaterial* mat = te->getMaterialParams().get();
 	bool color_alpha = te->getColor().mV[3] < 0.999f;
@@ -2131,6 +2127,21 @@ U32 LLPipeline::getPoolTypeFromTE(const LLTextureEntry* te, LLViewerTexture* ima
 	if (imagep)
 	{
 		alpha = alpha || (imagep->getComponents() == 4 && imagep->getType() != LLViewerTexture::MEDIA_TEXTURE) || (imagep->getComponents() == 2);
+	}
+	if (alpha || (gltf && gltf->mReady && gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_BLEND))
+	{
+		return LLDrawPool::POOL_ALPHA;
+	}
+	if (gltf && gltf->mReady)
+	{
+		if (gltf->mAlphaMode == LLGLTFMaterial::ALPHA_MODE_MASK)
+		{
+			return LLDrawPool::POOL_GLTF_PBR_ALPHA_MASK;
+		}
+		if (gDeferredPBRProgram.mProgramObject)
+		{
+			return LLDrawPool::POOL_GLTF_PBR;
+		}
 	}
 	if (alpha && mat)
 	{

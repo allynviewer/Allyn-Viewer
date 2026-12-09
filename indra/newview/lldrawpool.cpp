@@ -54,6 +54,7 @@
 #include "lldrawpoolgltfpbr.h"
 #include "llglslshader.h"
 #include "llviewertexture.h"
+#include "llviewertexturelist.h"
 #include "llappviewer.h"
 #include "llmeshrepository.h"
 S32 LLDrawPool::sNumDrawPools = 0;
@@ -415,6 +416,19 @@ bool allynBakeGone(LLViewerObject* obj, const LLUUID& id)
 	LLViewerTexture* baked = av->getBakedTexture((U8)idx);
 	return baked && baked->isMissingAsset();
 }
+bool allynIdStillLoading(const LLUUID& id)
+{
+	LLViewerFetchedTexture* fetched = gTextureList.findImage(id, TEX_LIST_STANDARD);
+	if (!fetched || fetched->isMissingAsset())
+	{
+		return false;
+	}
+	if (fetched->hasGLTexture() && fetched->getTexName() != 0 && fetched->getDiscardLevel() >= 0)
+	{
+		return false;
+	}
+	return true;
+}
 bool allynEntryPending(const LLTextureEntry* te, LLViewerObject* obj)
 {
 	if (!te)
@@ -429,7 +443,7 @@ bool allynEntryPending(const LLTextureEntry* te, LLViewerObject* obj)
 	}
 	if (allynRealTexture(id, material_id) || LLAvatarAppearanceDefines::LLAvatarAppearanceDictionary::isBakedImageId(id))
 	{
-		return true;
+		return allynIdStillLoading(id);
 	}
 	LLGLTFMaterial* gltf = te->getGLTFMaterial();
 	if (!gltf)
@@ -441,7 +455,11 @@ bool allynEntryPending(const LLTextureEntry* te, LLViewerObject* obj)
 	{
 		return false;
 	}
-	return allynRealTexture(base, material_id) || LLAvatarAppearanceDefines::LLAvatarAppearanceDictionary::isBakedImageId(base);
+	if (!(allynRealTexture(base, material_id) || LLAvatarAppearanceDefines::LLAvatarAppearanceDictionary::isBakedImageId(base)))
+	{
+		return false;
+	}
+	return allynIdStillLoading(base);
 }
 bool allynImagePendingCore(LLViewerTexture* tex, const LLTextureEntry* te, LLViewerObject* obj)
 {
@@ -1166,10 +1184,6 @@ U32 allynMarkTextureLoading(const LLDrawInfo& params)
 }
 void LLRenderPass::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL batch_textures)
 {
-	if (LLGLSLShader::sCurBoundShaderPtr)
-	{
-		LLPBRGraphics::bindDraw(LLGLSLShader::sCurBoundShaderPtr, params.mFace);
-	}
 	applyModelMatrix(params);
 	bool tex_setup = false;
 	if (texture)
@@ -1178,18 +1192,36 @@ void LLRenderPass::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL ba
 		{
 			for (U32 i = 0; i < params.mTextureList.size(); ++i)
 			{
-				if (params.mTextureList[i].notNull())
+				LLViewerTexture* tex = params.mTextureList[i].get();
+				if (tex && tex->isMissingAsset())
 				{
-					gGL.getTexUnit(i)->bind(params.mTextureList[i], TRUE);
+					tex = LLViewerFetchedTexture::sWhiteImagep.get();
+					if (!tex)
+					{
+						tex = LLViewerFetchedTexture::sDefaultImagep.get();
+					}
+				}
+				if (tex)
+				{
+					gGL.getTexUnit(i)->bind(tex, TRUE);
 				}
 			}
 		}
 		else
 		{
-			if (params.mTexture.notNull())
+			LLViewerTexture* tex = params.mTexture.get();
+			if (tex && tex->isMissingAsset())
+			{
+				tex = LLViewerFetchedTexture::sWhiteImagep.get();
+				if (!tex)
+				{
+					tex = LLViewerFetchedTexture::sDefaultImagep.get();
+				}
+			}
+			if (tex)
 			{
 				params.mTexture->addTextureStats(params.mVSize);
-				gGL.getTexUnit(0)->bind(params.mTexture, TRUE) ;
+				gGL.getTexUnit(0)->bind(tex, TRUE) ;
 				if (params.mTextureMatrix)
 				{
 					tex_setup = true;
@@ -1203,6 +1235,79 @@ void LLRenderPass::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL ba
 			{
 				gGL.getTexUnit(0)->unbind(LLTexUnit::TT_TEXTURE);
 			}
+		}
+	}
+	if (LLGLSLShader::sCurBoundShaderPtr)
+	{
+		LLPBRGraphics::bindDraw(LLGLSLShader::sCurBoundShaderPtr, params.mFace);
+	}
+	{
+		static U32 pink_tex_logs = 0;
+		static U32 pink_obj_logs = 0;
+		LLGLSLShader* shader = LLGLSLShader::sCurBoundShaderPtr;
+		LLFace* face = params.mFace;
+		U8 idx_face = face ? face->getTextureIndex() : 255;
+		S32 channels = shader ? shader->mFeatures.mIndexedTextureChannels : 0;
+		bool indexed = channels > 1;
+		bool bad_idx = indexed && (idx_face >= (U8)channels);
+		bool missing = params.mTexture.notNull() && params.mTexture->isMissingAsset();
+		LLUUID obj_id;
+		U32 pool = 0;
+		LLUUID mat_id;
+		bool mat_ready = false;
+		S32 te_idx = face ? face->getTEOffset() : -1;
+		if (face && face->getViewerObject())
+		{
+			obj_id = face->getViewerObject()->getID();
+			pool = face->getPoolType();
+			const LLTextureEntry* te = face->getTextureEntry();
+			if (te)
+			{
+				mat_id = te->getGLTFMaterialId();
+				LLGLTFMaterial* mat = te->getGLTFMaterial();
+				mat_ready = mat && mat->mReady;
+			}
+		}
+		static const LLUUID kPinkObjA("4f4029a8-6920-be11-a745-467924edbf68");
+		static const LLUUID kPinkObjB("fc6fea2c-baa3-eddd-dcf8-2c7c389887ee");
+		bool watch = obj_id == kPinkObjA || obj_id == kPinkObjB;
+		if (watch && pink_obj_logs < 80)
+		{
+			++pink_obj_logs;
+			LLUUID tex_id = params.mTexture.notNull() ? params.mTexture->getID() : LLUUID::null;
+			LLUUID face_tex;
+			if (face && face->getTexture())
+			{
+				face_tex = face->getTexture()->getID();
+			}
+			LL_WARNS("PinkObj") << "obj=" << obj_id
+				<< " te=" << te_idx
+				<< " pool=" << pool
+				<< " idx=" << (S32)idx_face
+				<< " channels=" << channels
+				<< " missing=" << (missing ? 1 : 0)
+				<< " mat=" << mat_id
+				<< " ready=" << (mat_ready ? 1 : 0)
+				<< " tex=" << tex_id
+				<< " face_tex=" << face_tex
+				<< LL_ENDL;
+		}
+		else if ((bad_idx || missing) && pink_tex_logs < 20)
+		{
+			++pink_tex_logs;
+			LLUUID tex_id = params.mTexture.notNull() ? params.mTexture->getID() : LLUUID::null;
+			LL_WARNS("PinkTex") << "idx_face=" << (S32)idx_face
+				<< " channels=" << channels
+				<< " indexed=" << (indexed ? 1 : 0)
+				<< " bad_idx=" << (bad_idx ? 1 : 0)
+				<< " missing=" << (missing ? 1 : 0)
+				<< " list=" << (S32)params.mTextureList.size()
+				<< " pool=" << pool
+				<< " tex=" << tex_id
+				<< " obj=" << obj_id
+				<< " mat=" << mat_id
+				<< " ready=" << (mat_ready ? 1 : 0)
+				<< LL_ENDL;
 		}
 	}
 	allynMarkTextureLoading(params);

@@ -92,10 +92,6 @@ void LLVLComposition::setDetailTextureID(S32 corner, const LLUUID& id)
 	mDetailAssetIDs[corner] = id;
 	mDetailTextures[corner] = LLViewerTextureManager::getFetchedTexture(id);
 	mDetailTextures[corner]->setNoDelete() ;
-	if (LLGLTFMaterialList::instanceExists())
-	{
-		LLGLTFMaterialList::instance().getMaterial(id);
-	}
 	mRawImages[corner] = NULL;
 }
 void LLVLComposition::resolveDetailTextures()
@@ -112,7 +108,11 @@ void LLVLComposition::resolveDetailTextures()
 			continue;
 		}
 		const LLUUID asset = mDetailAssetIDs[i].isNull() ? tex->getID() : mDetailAssetIDs[i];
-		LLGLTFMaterial* mat = LLGLTFMaterialList::instance().getMaterial(asset);
+		LLGLTFMaterial* mat = LLGLTFMaterialList::instance().findMaterial(asset);
+		if (!mat)
+		{
+			mat = LLGLTFMaterialList::instance().getMaterial(asset);
+		}
 		if (!mat || !mat->mReady)
 		{
 			continue;

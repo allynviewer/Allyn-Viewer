@@ -3843,6 +3843,10 @@ void LLViewerObject::setNumTEs(const U8 num_tes)
 		}
 		LLPrimitive::setNumTEs(num_tes);
 		setChanged(TEXTURE);
+		if (mRenderMaterialParamsInUse)
+		{
+			applyRenderMaterials();
+		}
 		if (mDrawable.notNull())
 		{
 			gPipeline.markTextured(mDrawable);

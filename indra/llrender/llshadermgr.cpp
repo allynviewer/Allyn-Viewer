@@ -727,12 +727,12 @@ GLhandleARB LLShaderMgr::loadShaderFile(const std::string& filename, S32 & shade
 					std::string if_string = llformat("\t%sif (vary_texture_index.r == %d) { vec4 allynRet = texture2D(tex%d, texcoord); if (allynBit(%d)) { allynRet = allynShade(allynRet); } return allynRet; }\n", i > 0 ? "else " : "", i, i, i);
 					text[count++] = strdup(if_string.c_str());
 				}
-				text[count++] = strdup("\treturn vec4(1,0,1,1);\n");
+				text[count++] = strdup("\treturn vec4(0,1,0,1);\n");
 				text[count++] = strdup("}\n");
 			}
 			else
 			{
-				text[count++] = strdup("\tvec4 ret = vec4(1,0,1,1);\n");
+				text[count++] = strdup("\tvec4 ret = vec4(0,1,0,1);\n");
 				text[count++] = strdup("\tswitch (vary_texture_index.r)\n");
 				text[count++] = strdup("\t{\n");
 				for (S32 i = 0; i < texture_index_channels; ++i)

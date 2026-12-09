@@ -31,6 +31,7 @@
 #include "pipeline.h"
 #include "llgltfmateriallist.h"
 #include "llface.h"
+#include "llviewertexturelist.h"
 S32 diffuse_channel = -1;
 LLDrawPoolMaterials::LLDrawPoolMaterials()
 :  LLRenderPass(LLDrawPool::POOL_MATERIALS)
@@ -133,19 +134,24 @@ void LLDrawPoolMaterials::bindNormalMap(LLViewerTexture* tex)
 }
 void LLDrawPoolMaterials::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, BOOL batch_textures)
 {
-	if (mShader)
-	{
-		LLPBRGraphics::bindDraw(mShader, params.mFace);
-	}
 	applyModelMatrix(params);
 	bool tex_setup = false;
 	if (batch_textures && params.mTextureList.size() > 1)
 	{
 		for (U32 i = 0; i < params.mTextureList.size(); ++i)
 		{
-			if (params.mTextureList[i].notNull())
+			LLViewerTexture* tex = params.mTextureList[i].get();
+			if (tex && tex->isMissingAsset())
 			{
-				gGL.getTexUnit(i)->bind(params.mTextureList[i], TRUE);
+				tex = LLViewerFetchedTexture::sWhiteImagep.get();
+				if (!tex)
+				{
+					tex = LLViewerFetchedTexture::sDefaultImagep.get();
+				}
+			}
+			if (tex)
+			{
+				gGL.getTexUnit(i)->bind(tex, TRUE);
 			}
 		}
 	}
@@ -163,9 +169,18 @@ void LLDrawPoolMaterials::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, 
 		}
 		if (mVertexShaderLevel > 1 && texture)
 		{
-			if (params.mTexture.notNull())
+			LLViewerTexture* tex = params.mTexture.get();
+			if (tex && tex->isMissingAsset())
 			{
-				gGL.getTexUnit(diffuse_channel)->bind(params.mTexture);
+				tex = LLViewerFetchedTexture::sWhiteImagep.get();
+				if (!tex)
+				{
+					tex = LLViewerFetchedTexture::sDefaultImagep.get();
+				}
+			}
+			if (tex)
+			{
+				gGL.getTexUnit(diffuse_channel)->bind(tex);
 				params.mTexture->addTextureStats(params.mVSize);
 			}
 			else
@@ -173,6 +188,10 @@ void LLDrawPoolMaterials::pushBatch(LLDrawInfo& params, U32 mask, BOOL texture, 
 				gGL.getTexUnit(diffuse_channel)->unbind(LLTexUnit::TT_TEXTURE);
 			}
 		}
+	}
+	if (mShader)
+	{
+		LLPBRGraphics::bindDraw(mShader, params.mFace);
 	}
 	allynMarkTextureLoading(params);
 	if (params.mGroup)

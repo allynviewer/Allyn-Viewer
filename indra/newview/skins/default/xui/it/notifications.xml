@@ -2841,10 +2841,10 @@ Riprova tra qualche istante.
 		</form>
 	</notification>
 	<notification name="FriendshipAccepted">
-		[NAME_SLURL] ha accettato la tua offerta di amicizia.
+		[NAME] ha accettato la tua offerta di amicizia.
 	</notification>
 	<notification name="FriendshipDeclined">
-		[NAME_SLURL] ha rifiutato la tua offerta di amicizia.
+		[NAME] ha rifiutato la tua offerta di amicizia.
 	</notification>
 	<notification name="OfferCallingCard">
 		[NAME] ti ha offerto il suo biglietto da visita.

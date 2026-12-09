@@ -183,16 +183,18 @@ bool LLImageDecodeThread::ImageRequest::processRequest()
 			mDecodedImageRaw = new LLImageRaw(mFormattedImage->getWidth(),
 											  mFormattedImage->getHeight(),
 											  mFormattedImage->getComponents());
-			if (mDecodedImageRaw.isNull() || !mDecodedImageRaw->getData())
-			{
-				mDecodedImageRaw = NULL;
-				return true;
-			}
 		}
-		if (!mDecodedRaw)
+		if (mDecodedImageRaw.isNull() || !mDecodedImageRaw->getData())
+		{
+			LL_WARNS() << "No memory for LLImageRaw of size " << (U32)mFormattedImage->getWidth() << "x" << (U32)mFormattedImage->getHeight() << "x"
+				<< (U32)mFormattedImage->getComponents() << LL_ENDL;
+			mDecodedRaw = FALSE;
+			done = false;
+		}
+		else
 		{
 			done = mFormattedImage->decode(mDecodedImageRaw, decode_time_slice);
-			mDecodedRaw = done;
+			mDecodedRaw = done && mDecodedImageRaw->getData();
 		}
 	}
 	if (done && mNeedsAux && !mDecodedAux && mFormattedImage.notNull())
@@ -203,10 +205,18 @@ bool LLImageDecodeThread::ImageRequest::processRequest()
 											  mFormattedImage->getHeight(),
 											  1);
 		}
-		done = mFormattedImage->decodeChannels(mDecodedImageAux, decode_time_slice, 4, 4);
-		mDecodedAux = done;
+		if (mDecodedImageAux.notNull() && mDecodedImageAux->getData())
+		{
+			done = mFormattedImage->decodeChannels(mDecodedImageAux, decode_time_slice, 4, 4);
+			mDecodedAux = done && mDecodedImageAux->getData();
+		}
+		else
+		{
+			mDecodedAux = FALSE;
+			done = false;
+		}
 	}
-	return done;
+	return true;
 }
 void LLImageDecodeThread::ImageRequest::finishRequest(bool completed)
 {
