@@ -81,7 +81,7 @@ void LLThread::shutdown()
 			setQuitting();
 			LL_INFOS() << "LLThread::shutdown() Killing thread " << mName << " Status: " << mStatus << LL_ENDL;
 			S32 counter = 0;
-			const S32 MAX_WAIT = 600;
+			const S32 MAX_WAIT = 30;
 			while (counter < MAX_WAIT)
 			{
 				if (isStopped())

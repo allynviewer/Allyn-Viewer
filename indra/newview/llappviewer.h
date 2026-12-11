@@ -145,6 +145,7 @@ private:
     void disconnectViewer();
 	static LLAppViewer* sInstance;
     bool mSecondInstance;
+	bool mInventoryCachePersisted;
 	std::string mMarkerFileName;
 	LLAPRFile mMarkerFile;
 	std::string mLogoutMarkerFileName;

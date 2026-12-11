@@ -57,6 +57,7 @@ namespace
 	char sStaticSrc[MAX_PATH];
 	char sStaticDst[MAX_PATH];
 	volatile LONG sPendenteEscrito = 0;
+	const char* volatile sEtapa = "inicio";
 
 	std::string arquivoLog(const char* nome)
 	{
@@ -605,7 +606,7 @@ void AllynCrashReport::gravarPendenteDeExcecao(unsigned long codigo)
 	HANDLE arquivo = CreateFileA(sPendingLog, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (arquivo != INVALID_HANDLE_VALUE)
 	{
-		char linha[40];
+		char linha[160];
 		memcpy(linha, "Excecao Windows 0x", 17);
 		unsigned long valor = codigo;
 		for (int i = 7; i >= 0; --i)
@@ -613,10 +614,20 @@ void AllynCrashReport::gravarPendenteDeExcecao(unsigned long codigo)
 			linha[17 + i] = "0123456789ABCDEF"[valor & 0xF];
 			valor >>= 4;
 		}
-		linha[25] = '\r';
-		linha[26] = '\n';
+		S32 n = 25;
+		if (sEtapa && sEtapa[0])
+		{
+			memcpy(linha + n, " Etapa: ", 8);
+			n += 8;
+			for (const char* p = sEtapa; *p && n < 155; ++p)
+			{
+				linha[n++] = *p;
+			}
+		}
+		linha[n++] = '\r';
+		linha[n++] = '\n';
 		DWORD escrito = 0;
-		WriteFile(arquivo, linha, 27, &escrito, NULL);
+		WriteFile(arquivo, linha, (DWORD)n, &escrito, NULL);
 		CloseHandle(arquivo);
 	}
 	HANDLE evento = CreateFileA(sEvento, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -635,6 +646,7 @@ void AllynCrashReport::gravarPendenteDeExcecao(unsigned long codigo)
 void AllynCrashReport::prepararSessao(bool segundaInstancia)
 {
 	sSegunda = segundaInstancia;
+	sEtapa = "inicio";
 	if (!gDirUtilp)
 		return;
 	guardarCaminhos();
@@ -678,6 +690,11 @@ void AllynCrashReport::prepararSessao(bool segundaInstancia)
 		apagarSessaoSemCrash();
 		abrirLogSessao();
 	}
+}
+
+void AllynCrashReport::marcarEtapa(const char* etapa)
+{
+	sEtapa = etapa ? etapa : "desconhecida";
 }
 
 void AllynCrashReport::descartarSessaoLimpa()
@@ -804,6 +821,10 @@ void AllynCrashReport::enviarSePendente()
 	}
 	if (motivo.empty())
 		motivo = "encerrou sem exceção";
+	std::string etapa;
+	size_t marca_etapa = motivo.find(" Etapa: ");
+	if (marca_etapa != std::string::npos)
+		etapa = motivo.substr(marca_etapa + 8);
 	if (motivo.size() > 1000)
 		motivo.resize(1000);
 
@@ -819,6 +840,7 @@ void AllynCrashReport::enviarSePendente()
 	corpo["gpu"] = gpu;
 	corpo["gl"] = gl;
 	corpo["motivo"] = motivo;
+	corpo["etapa"] = etapa;
 	corpo["log"] = log;
 
 	std::string payload;

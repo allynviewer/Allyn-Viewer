@@ -56,7 +56,7 @@ void LLQueuedThread::shutdown()
 	unpause();
 	if (mThreaded)
 	{
-		S32 timeout = 100;
+		S32 timeout = 20;
 		for ( ; timeout>0; timeout--)
 		{
 			if (isStopped())

@@ -45,6 +45,7 @@
 #include "llsdutil_math.h"
 #include "llsdserialize.h"
 #include "llthread.h"
+#include "lltimer.h"
 #include "llvfile.h"
 #include "llviewercontrol.h"
 #include "llviewerinventory.h"
@@ -2679,23 +2680,52 @@ void LLMeshRepository::init()
 void LLMeshRepository::shutdown()
 {
 	LL_INFOS(LOG_MESH) << "Shutting down mesh repository." << LL_ENDL;
-	mThread->mSignal->signal();
-	while (!mThread->isStopped())
+	bool mesh_stopped = true;
+	if (mThread)
 	{
-		apr_sleep(10);
+		mThread->mSignal->signal();
+		LLTimer timer;
+		const F64 max_wait = 3.0;
+		while (!mThread->isStopped() && timer.getElapsedTimeF64() < max_wait)
+		{
+			apr_sleep(1000);
+		}
+		if (mThread->isStopped())
+		{
+			delete mThread;
+			mThread = NULL;
+		}
+		else
+		{
+			LL_WARNS(LOG_MESH) << "Mesh repository thread did not stop within 3s; abandoning it" << LL_ENDL;
+			mesh_stopped = false;
+		}
 	}
-	delete mThread;
-	mThread = NULL;
-	delete mMeshMutex;
-	mMeshMutex = NULL;
+	if (mesh_stopped && mMeshMutex)
+	{
+		delete mMeshMutex;
+		mMeshMutex = NULL;
+	}
 	LL_INFOS(LOG_MESH) << "Shutting down decomposition system." << LL_ENDL;
+	bool decomp_stopped = true;
 	if (mDecompThread)
 	{
 		mDecompThread->shutdown();
-		delete mDecompThread;
-		mDecompThread = NULL;
+		if (mDecompThread->isStopped())
+		{
+			delete mDecompThread;
+			mDecompThread = NULL;
+		}
+		else
+		{
+			LL_WARNS(LOG_MESH) << "Physics decomposition thread did not stop within 3s; abandoning it" << LL_ENDL;
+			decomp_stopped = false;
+		}
 	}
-	LLConvexDecomposition::quitSystem();
+	if (mesh_stopped && decomp_stopped)
+	{
+		LLConvexDecomposition::quitSystem();
+	}
 }
 void LLMeshRepository::unregisterMesh(LLVOVolume* vobj)
 {
@@ -4326,9 +4356,11 @@ void LLPhysicsDecomp::shutdown()
 	{
 		mQuitting = true;
 		mSignal->signal();
-		while (!isStopped())
+		LLTimer timer;
+		const F64 max_wait = 3.0;
+		while (!isStopped() && timer.getElapsedTimeF64() < max_wait)
 		{
-			apr_sleep(10);
+			apr_sleep(1000);
 		}
 	}
 }

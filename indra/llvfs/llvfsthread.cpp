@@ -26,6 +26,7 @@
 #include "linden_common.h"
 #include "llvfsthread.h"
 #include "llstl.h"
+#include "lltimer.h"
 std::string LLVFSThread::sDataPath = "";
 LLVFSThread* LLVFSThread::sLocal = NULL;
 void LLVFSThread::initClass(bool local_is_threaded)
@@ -40,10 +41,22 @@ S32 LLVFSThread::updateClass(U32 ms_elapsed)
 }
 void LLVFSThread::cleanupClass()
 {
+	if (!sLocal)
+	{
+		return;
+	}
 	sLocal->setQuitting();
+	LLTimer timer;
+	const F64 max_wait = 5.0;
 	while (sLocal->getPending())
 	{
+		if (timer.getElapsedTimeF64() >= max_wait)
+		{
+			LL_WARNS() << "Timed out waiting for VFS requests; leaving the thread alive until process exit" << LL_ENDL;
+			return;
+		}
 		sLocal->update(0);
+		ms_sleep(10);
 	}
 	delete sLocal;
 	sLocal = 0;

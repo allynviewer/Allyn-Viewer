@@ -88,7 +88,7 @@ void LLImageDecodeThread::shutdown()
 	LLQueuedThread::shutdown();
 	for (DecodeWorker* worker : mWorkers)
 	{
-		S32 timeout = 50;
+		S32 timeout = 10;
 		while (!worker->isStopped() && timeout-- > 0)
 		{
 			ms_sleep(100);

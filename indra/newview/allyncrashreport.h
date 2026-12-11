@@ -29,6 +29,7 @@ public:
 	static void descartarSessaoLimpa();
 	static void enviarSePendente();
 	static void gravarPendenteDeExcecao(unsigned long codigo);
+	static void marcarEtapa(const char* etapa);
 
 private:
 	AllynCrashReport() = delete;

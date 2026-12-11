@@ -27,6 +27,7 @@
 #include "lllfsthread.h"
 #include "llstl.h"
 #include "llapr.h"
+#include "lltimer.h"
 LLLFSThread* LLLFSThread::sLocal = NULL;
 void LLLFSThread::initClass(bool local_is_threaded)
 {
@@ -40,10 +41,22 @@ S32 LLLFSThread::updateClass(U32 ms_elapsed)
 }
 void LLLFSThread::cleanupClass()
 {
+	if (!sLocal)
+	{
+		return;
+	}
 	sLocal->setQuitting();
+	LLTimer timer;
+	const F64 max_wait = 5.0;
 	while (sLocal->getPending())
 	{
+		if (timer.getElapsedTimeF64() >= max_wait)
+		{
+			LL_WARNS() << "Timed out waiting for LFS requests; leaving the thread alive until process exit" << LL_ENDL;
+			return;
+		}
 		sLocal->update(0);
+		ms_sleep(10);
 	}
 	delete sLocal;
 	sLocal = 0;

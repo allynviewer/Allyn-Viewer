@@ -443,6 +443,7 @@ LLAppViewer::LLAppViewer() :
 	mPurgeCache(false),
 	mPurgeOnExit(false),
 	mSecondInstance(false),
+	mInventoryCachePersisted(false),
 	mSavedFinalSnapshot(false),
 	mQuitRequested(false),
 	mLogoutRequestSent(false),
@@ -1152,12 +1153,20 @@ bool LLAppViewer::mainLoop()
 }
 void LLAppViewer::flushVFSIO()
 {
+	LLTimer timer;
+	// Do not block shutdown forever on a stuck disk or worker thread.
+	const F64 max_wait = 5.0;
 	while (true)
 	{
 		S32 pending = LLVFSThread::updateClass(0);
 		pending += LLLFSThread::updateClass(0);
 		if (!pending)
 		{
+			break;
+		}
+		if (timer.getElapsedTimeF64() >= max_wait)
+		{
+			LL_WARNS() << "Timed out waiting for pending IO to finish: " << pending << LL_ENDL;
 			break;
 		}
 		LL_INFOS() << "Waiting for pending IO to finish: " << pending << LL_ENDL;
@@ -1167,7 +1176,7 @@ void LLAppViewer::flushVFSIO()
 extern void cleanup_pose_stand(void);
 void LLAppViewer::persistInventoryCache()
 {
-	if (gNoRender)
+	if (gNoRender || mInventoryCachePersisted)
 	{
 		return;
 	}
@@ -1184,9 +1193,11 @@ void LLAppViewer::persistInventoryCache()
 			gInventory.getLibraryRootFolderID(),
 			gInventory.getLibraryOwnerID());
 	}
+	mInventoryCachePersisted = true;
 }
 bool LLAppViewer::cleanup()
 {
+	AllynCrashReport::marcarEtapa("cleanup:inicio");
 	persistInventoryCache();
 	if (! isError())
 	{
@@ -1199,10 +1210,12 @@ bool LLAppViewer::cleanup()
 	disconnectViewer();
 	gAgentAvatarp = nullptr;
 	LL_INFOS() << "Viewer disconnected" << LL_ENDL;
+	AllynCrashReport::marcarEtapa("cleanup:pos-disconnect");
 	display_cleanup();
 	release_start_screen();
 	LLError::logToFixedBuffer(nullptr);
 	LL_INFOS() << "Cleaning Up" << LL_ENDL;
+	AllynCrashReport::marcarEtapa("cleanup:mesh");
 	gMeshRepo.shutdown();
 	if(LLHUDManager::instanceExists())
 	{
@@ -1236,6 +1249,7 @@ bool LLAppViewer::cleanup()
 	cleanup_menus();
 	flushVFSIO();
 	LL_INFOS() << "Shutting down Views" << LL_ENDL;
+	AllynCrashReport::marcarEtapa("cleanup:views");
 	if( gViewerWindow)
 		gViewerWindow->shutdownViews();
 	LL_INFOS() << "Cleaning up Inventory" << LL_ENDL;
@@ -1244,6 +1258,7 @@ bool LLAppViewer::cleanup()
 	LLSelectMgr::cleanupGlobals();
 	LLPostProcess::cleanupClass();
 	LL_INFOS() << "Shutting down OpenGL" << LL_ENDL;
+	AllynCrashReport::marcarEtapa("cleanup:gl");
 	if( gViewerWindow)
 	{
 		gViewerWindow->shutdownGL();
@@ -1303,28 +1318,14 @@ bool LLAppViewer::cleanup()
 		LL_INFOS() << "Purging all cache files on exit" << LL_ENDL;
 		gDirUtilp->deleteFilesInDir(gDirUtilp->getExpandedFilename(LL_PATH_CACHE,""),"*.*");
 	}
-	if(!mSecondInstance)
-	{
-		removeCacheFiles("*.wav");
-		removeCacheFiles("*.tmp");
-		removeCacheFiles("*.lso");
-		removeCacheFiles("*.out");
-		removeCacheFiles("*.dsf");
-		removeCacheFiles("*.bodypart");
-		removeCacheFiles("*.clothing");
-		LL_INFOS() << "Cache files removed" << LL_ENDL;
-	}
-	else
-	{
-		LL_INFOS() << "Not removing cache files. Other viewer instance detected." << LL_ENDL;
-	}
 	writeDebugInfo();
 	LLPluginProcessParent::setUseReadThread(false);
 	AICurlInterface::shutdownCurl();
 	LL_INFOS() << "Shutting down Threads" << LL_ENDL;
+	AllynCrashReport::marcarEtapa("cleanup:threads");
 	LLTimer idleTimer;
 	idleTimer.reset();
-	const F64 max_idle_time = 5.f;
+	const F64 max_idle_time = 1.f;
 	while(true)
 	{
 		S32 pending = 0;
@@ -1403,6 +1404,7 @@ bool LLAppViewer::cleanup()
 	removeMarkerFiles();
 	MEM_TRACK_RELEASE
 	LL_INFOS() << "Goodbye!" << LL_ENDL;
+	AllynCrashReport::marcarEtapa("cleanup:final");
 	AllynCrashReport::descartarSessaoLimpa();
 	return true;
 }
@@ -2395,6 +2397,7 @@ void LLAppViewer::fastQuit(S32 error_code)
 void LLAppViewer::requestQuit()
 {
 	LL_INFOS() << "requestQuit" << LL_ENDL;
+	AllynCrashReport::marcarEtapa("quit:pedido");
 	LLViewerRegion* region = gAgent.getRegion();
 	if( (LLStartUp::getStartupState() < STATE_STARTED) || !region )
 	{
@@ -2695,6 +2698,16 @@ bool LLAppViewer::initCache()
 	if (!mSecondInstance)
 	{
 		purgeCefCachesOnStartup();
+		// Remove transient files left behind by the previous session at startup
+		// instead of delaying shutdown.
+		removeCacheFiles("*.wav");
+		removeCacheFiles("*.tmp");
+		removeCacheFiles("*.lso");
+		removeCacheFiles("*.out");
+		removeCacheFiles("*.dsf");
+		removeCacheFiles("*.bodypart");
+		removeCacheFiles("*.clothing");
+		LL_INFOS("AppCache") << "Stale cache files removed" << LL_ENDL;
 	}
 	if (mPurgeCache && !read_only)
 	{
@@ -3344,6 +3357,7 @@ void LLAppViewer::idle()
 }
 void LLAppViewer::idleShutdown()
 {
+	AllynCrashReport::marcarEtapa("shutdown:ui");
 	const bool skip_ui_wait = gTeleportDisplay
 		|| (gViewerWindow && gViewerWindow->getProgressView()
 			&& gViewerWindow->getProgressView()->getVisible());
@@ -3365,6 +3379,7 @@ void LLAppViewer::idleShutdown()
 	if (!saved_snapshot)
 	{
 		saved_snapshot = true;
+		AllynCrashReport::marcarEtapa("shutdown:snapshot");
 		saveFinalSnapshot();
 		return;
 	}
@@ -3385,6 +3400,7 @@ void LLAppViewer::idleShutdown()
 	}
 	if( !logoutRequestSent() )
 	{
+		AllynCrashReport::marcarEtapa("shutdown:logout");
 		sendLogoutRequest();
 		gViewerWindow->setShowProgress(!gSavedSettings.getBOOL("AscentDisableLogoutScreens"));
 		gViewerWindow->setProgressPercent(100.f);
@@ -3394,6 +3410,7 @@ void LLAppViewer::idleShutdown()
 	if( logoutRequestSent()
 		&& gLogoutTimer.getElapsedTimeF32() > gLogoutMaxTime )
 	{
+		AllynCrashReport::marcarEtapa("shutdown:timeout");
 		persistInventoryCache();
 		forceQuit();
 		return;
@@ -3576,6 +3593,7 @@ void LLAppViewer::disconnectViewer()
 	}
 	AllynPresence::stop();
 	LL_INFOS() << "Disconnecting viewer!" << LL_ENDL;
+	AllynCrashReport::marcarEtapa("disconnect:inicio");
 	gFrameStats.dump();
 	gSavedSettings.setBOOL("FlyingAtExit", gAgent.getFlying() );
 	if (!gNoRender)
@@ -3612,22 +3630,27 @@ void LLAppViewer::disconnectViewer()
 		LLSelectMgr::getInstance()->deselectAll();
 	}
 	persistInventoryCache();
+	AllynCrashReport::marcarEtapa("disconnect:inventario");
 	saveNameCache();
 	if (LLExperienceCache::instanceExists())
 	{
 		LLExperienceCache::instance().cleanup();
 	}
+	AllynCrashReport::marcarEtapa("disconnect:inventario-ui");
 	LLPanelMainInventory::cleanup();
+	AllynCrashReport::marcarEtapa("disconnect:agente");
 	LLAppearanceMgr::instance().setAttachmentInvLinkEnable(false);
 	gAgentWearables.cleanup();
 	gAgentCamera.cleanup();
 	gAgent.cleanup();
+	AllynCrashReport::marcarEtapa("disconnect:mundo");
 	if(LLWorld::instanceExists())
 	{
 		LLWorld::getInstance()->destroyClass();
 	}
 	LLDestroyClassList::instance().fireCallbacks();
 	cleanup_xfer_manager();
+	AllynCrashReport::marcarEtapa("disconnect:audio");
 	shutdownAudio();
 	gDisconnected = TRUE;
 }
