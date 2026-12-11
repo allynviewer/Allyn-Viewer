@@ -233,7 +233,6 @@ static void allynStoreHeaderFailure(const LLVolumeParams& mesh_params)
 		thread->mMeshHeader[mesh_id] = header;
 		thread->mMeshHeaderSize[mesh_id] = 0;
 	}
-	LL_WARNS() << "mesh header hold id=" << mesh_id << LL_ENDL;
 }
 static bool allynSkinDue(LLMeshRepoThread* thread, const LLUUID& mesh_id)
 {
@@ -1246,13 +1245,6 @@ bool LLMeshRepoThread::fetchMeshSkinInfo(const LLUUID& mesh_id)
 			LLMeshRepository::sSkinSent++;
 			return true;
 		}
-		S32 cross = (info.mOffset < 4096 && info.mOffset + info.mSize > 4096) ? 1 : 0;
-		LL_WARNS() << "skin cache miss id=" << mesh_id
-			<< " off=" << info.mOffset
-			<< " size=" << info.mSize
-			<< " cross=" << cross
-			<< " why=" << why
-			<< LL_ENDL;
 		AIHTTPHeaders headers("Accept", "application/octet-stream");
 		std::string http_url = constructUrl(mesh_id);
 		if (!http_url.empty())
@@ -1479,7 +1471,6 @@ bool LLMeshRepoThread::headerReceived(const LLVolumeParams& mesh_params, U8* dat
 	}
 	else
 	{
-		LL_WARNS() << "mesh header gone id=" << mesh_params.getSculptID() << LL_ENDL;
 		header["404"] = 1;
 	}
 	{
@@ -2437,16 +2428,6 @@ void LLMeshSkinInfoResponder::completedRaw(LLChannelDescriptors const& channels,
 	}
 	else if (data && data_size > 0)
 	{
-		U32 sig = (U32)data[0] << 24;
-		if (data_size > 1) sig |= (U32)data[1] << 16;
-		if (data_size > 2) sig |= (U32)data[2] << 8;
-		if (data_size > 3) sig |= (U32)data[3];
-		LL_WARNS() << "skin bytes id=" << mMeshID
-			<< " off=" << mOffset
-			<< " ask=" << mRequestedBytes
-			<< " got=" << data_size
-			<< " sig=" << llformat("%08X", sig)
-			<< LL_ENDL;
 		gMeshRepo.mThread->mSkinInfoQMutex->lock();
 		gMeshRepo.mThread->mSkinUnavailableQ.push(mMeshID);
 		gMeshRepo.mThread->mSkinInfoQMutex->unlock();
@@ -3300,7 +3281,6 @@ void LLMeshRepository::notifyLoadedMeshes()
 		{
 			push_count = 64;
 		}
-		U64 score_us = 0;
 		U64 allyn_slice_t0 = totalTime();
 		const U64 ALLYN_SLICE_US = 2000;
 		static U32 allyn_score_pass = 0;
@@ -3341,7 +3321,6 @@ void LLMeshRepository::notifyLoadedMeshes()
 		{
 			static LLTrace::BlockTimerStatHandle FTM_MESH_SCORE("Mesh Score");
 			LL_RECORD_BLOCK_TIME(FTM_MESH_SCORE);
-			U64 score_t0 = totalTime();
 			std::vector<std::pair<LLVOAvatar*, AllynMeshAvatarPri> > avatar_cache;
 			std::vector<std::pair<LLVOAvatar*, bool> > beyond_cache;
 			size_t i = 0;
@@ -3445,8 +3424,6 @@ void LLMeshRepository::notifyLoadedMeshes()
 					allyn_score_next = gFrameTimeSeconds + 0.5f;
 				}
 			}
-			U64 score_t1 = totalTime();
-			score_us = score_t1 - score_t0;
 		}
 		else if (allyn_score_running && mPendingRequests.empty())
 		{
@@ -3644,57 +3621,7 @@ void LLMeshRepository::notifyLoadedMeshes()
 			mPendingPhysicsShapeRequests.pop();
 			--allyn_extra_budget;
 		}
-		U64 notify_us = mThread->notifyLoadedMeshes();
-		static U64 score_max = 0;
-		static U64 notify_max = 0;
-		if (score_us > score_max)
-		{
-			score_max = score_us;
-		}
-		if (notify_us > notify_max)
-		{
-			notify_max = notify_us;
-		}
-		static F32 gate_log = 0.f;
-		F32 gate_now = gFrameTimeSeconds;
-		if (gate_now >= gate_log)
-		{
-			gate_log = gate_now + 2.f;
-			S32 skin_q = 0;
-			S32 act_s = 0;
-			{
-				LLMutexLock skin_lock(mThread->mSkinRequestMutex);
-				skin_q = (S32)mThread->mSkinRequests.size();
-				act_s = LLMeshRepoThread::sActiveSkinRequests;
-			}
-			LLTextureFetch* texture_fetch = LLAppViewer::getTextureFetch();
-			S32 tex_now = texture_fetch ? texture_fetch->getNumHTTPRequests() : 0;
-			S32 tex_wait = texture_fetch ? texture_fetch->getHttpSendWaiting() : 0;
-			S32 hdr_q = (S32)mThread->mHeaderReqQ.size();
-			S32 lod_q = (S32)mThread->mLODReqQ.size();
-			S32 act_h = LLMeshRepoThread::sActiveHeaderRequests;
-			S32 act_l = LLMeshRepoThread::sActiveLODRequests;
-			bool busy = sLODPending > 0 || hdr_q > 0 || lod_q > 0 || skin_q > 0 || act_h > 0 || act_l > 0 || act_s > 0 || tex_wait > 0 || score_max > 2000 || notify_max > 2000;
-			if (busy)
-			{
-				LL_WARNS() << "mesh gate pend=" << sLODPending
-					<< " hdrQ=" << hdr_q
-					<< " lodQ=" << lod_q
-					<< " skinQ=" << skin_q
-					<< " actH=" << act_h
-					<< " actL=" << act_l
-					<< " actS=" << act_s
-					<< " cap=" << LLMeshRepoThread::sMaxConcurrentRequests
-					<< " yield=" << sYieldToTexture
-					<< " tex=" << tex_now
-					<< " texWait=" << tex_wait
-					<< " scoreUs=" << score_max
-					<< " notifyUs=" << notify_max
-					<< LL_ENDL;
-			}
-			score_max = 0;
-			notify_max = 0;
-		}
+		mThread->notifyLoadedMeshes();
 		mThread->mMutex->unlock();
 		mMeshMutex->unlock();
 	}

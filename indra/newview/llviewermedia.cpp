@@ -149,8 +149,7 @@ private:
 	{
 		if (!isGoodStatus(mStatus))
 		{
-			LL_WARNS() << dumpResponse()
-					<< " [headers:" << getResponseHeaders() << "]" << LL_ENDL;
+			LL_WARNS() << dumpResponse() << LL_ENDL;
 		}
 		std::string media_type;
 		std::string::size_type idx1 = media_type.find_first_of(";");
@@ -210,8 +209,7 @@ public:
 		const LLChannelDescriptors& channels,
 		const LLIOPipe::buffer_ptr_t& buffer)
 	{
-		LL_DEBUGS("MediaAuth") << dumpResponse()
-				<< " [headers:" << getResponseHeaders() << "]" << LL_ENDL;
+		LL_DEBUGS("MediaAuth") << dumpResponse() << LL_ENDL;
 		std::string cookie;
 		getResponseHeaders().getFirstValue("set-cookie", cookie);
 		LLViewerMedia::openIDCookieResponse(cookie);
@@ -234,10 +232,7 @@ public:
 		const LLChannelDescriptors& channels,
 		const LLIOPipe::buffer_ptr_t& buffer)
 	{
-		LL_WARNS("MediaAuth") << dumpResponse()
-				<< " [headers:" << getResponseHeaders() << "]" << LL_ENDL;
-		AIHTTPReceivedHeaders stripped_content = getResponseHeaders();
-		LL_WARNS("MediaAuth") << stripped_content << LL_ENDL;
+		LL_DEBUGS("MediaAuth") << dumpResponse() << LL_ENDL;
 		AIHTTPReceivedHeaders::range_type cookies;
 		if (mReceivedHeaders.getValues("set-cookie", cookies))
 		{

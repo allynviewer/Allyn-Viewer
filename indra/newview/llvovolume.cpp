@@ -551,6 +551,19 @@ void LLVOVolume::animateTextures()
 		}
 	}
 }
+static bool hasGLTFTextureEntry(const LLVOVolume* vol)
+{
+	const S32 num_tes = vol->getNumTEs();
+	for (S32 i = 0; i < num_tes; ++i)
+	{
+		const LLTextureEntry* te = vol->getTE((U8)i);
+		if (te && te->getGLTFMaterialId().notNull())
+		{
+			return true;
+		}
+	}
+	return false;
+}
 void LLVOVolume::updateTextures()
 {
 	if (isBeyondDrawDistance())
@@ -568,7 +581,10 @@ void LLVOVolume::updateTextures()
 	if (timer_elapsed || generation != mPBRMaterialGeneration)
 	{
 		mPBRMaterialGeneration = generation;
-		if (previous_generation != generation && mDrawable.notNull() && !mDrawable->isDead())
+		// Only volumes that actually use a GLTF material need a rebuild when a
+		// material finishes loading. Rebuilding every volume in the scene on
+		// each new material is the main source of rebuild storms.
+		if (previous_generation != generation && mDrawable.notNull() && !mDrawable->isDead() && hasGLTFTextureEntry(this))
 		{
 			gPipeline.markRebuild(mDrawable, LLDrawable::REBUILD_VOLUME, TRUE);
 		}
@@ -860,57 +876,6 @@ static void noteDrawnTexture(LLVOVolume* vol, LLViewerTexture* image, F32 vsize)
 		image->addTextureStats(vsize);
 	}
 }
-static bool pinkWatchObject(const LLUUID& id)
-{
-	static const LLUUID kPinkObjA("4f4029a8-6920-be11-a745-467924edbf68");
-	static const LLUUID kPinkObjB("fc6fea2c-baa3-eddd-dcf8-2c7c389887ee");
-	return id == kPinkObjA || id == kPinkObjB;
-}
-static void pinkFaceLog(LLVOVolume* vol, LLFace* face, S32 index, LLTextureEntry* te, LLViewerTexture* classic, LLViewerTexture* base, LLGLTFMaterial* mat, U32 want_pool, const char* stage)
-{
-	static U32 pink_face_logs = 0;
-	if (!vol || !face || !te || !pinkWatchObject(vol->getID()) || pink_face_logs >= 120)
-	{
-		return;
-	}
-	++pink_face_logs;
-	LLUUID classic_id = classic ? classic->getID() : LLUUID::null;
-	LLUUID base_id = base ? base->getID() : LLUUID::null;
-	LLUUID shown_id = face->getTexture() ? face->getTexture()->getID() : LLUUID::null;
-	bool classic_missing = false;
-	LLViewerFetchedTexture* classic_fetched = LLViewerTextureManager::staticCastToFetchedTexture(classic, FALSE);
-	if (classic_fetched)
-	{
-		classic_missing = classic_fetched->isMissingAsset();
-	}
-	bool base_missing = false;
-	LLViewerFetchedTexture* base_fetched = LLViewerTextureManager::staticCastToFetchedTexture(base, FALSE);
-	if (base_fetched)
-	{
-		base_missing = base_fetched->isMissingAsset();
-	}
-	S32 alpha_mode = -1;
-	if (mat)
-	{
-		alpha_mode = (S32)mat->mAlphaMode;
-	}
-	LL_WARNS("PinkFace") << "stage=" << stage
-		<< " obj=" << vol->getID()
-		<< " te=" << index
-		<< " mat=" << te->getGLTFMaterialId()
-		<< " ready=" << ((mat && mat->mReady) ? 1 : 0)
-		<< " amode=" << alpha_mode
-		<< " pbrprog=" << (gDeferredPBRProgram.mProgramObject ? 1 : 0)
-		<< " pool=" << face->getPoolType()
-		<< " want=" << want_pool
-		<< " idx=" << (S32)face->getTextureIndex()
-		<< " classic=" << classic_id
-		<< " classic_miss=" << (classic_missing ? 1 : 0)
-		<< " base=" << base_id
-		<< " base_miss=" << (base_missing ? 1 : 0)
-		<< " shown=" << shown_id
-		<< LL_ENDL;
-}
 static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize)
 {
 	if (!vol || !face)
@@ -941,7 +906,6 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 	{
 		bool changed = restoreClassicFace(vol, face, te, classic);
 		streamClassicFace(vol, face, te, classic, fetch_size);
-		pinkFaceLog(vol, face, index, te, classic, NULL, NULL, face->getPoolType(), "classic");
 		rebuildWornFace(vol, changed);
 		return;
 	}
@@ -977,7 +941,6 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 		{
 			streamClassicFace(vol, face, te, classic, fetch_size);
 		}
-		pinkFaceLog(vol, face, index, te, classic, waiting, mat, pool, "wait");
 		rebuildWornFace(vol, changed);
 		return;
 	}
@@ -1036,15 +999,10 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 	}
 	LLViewerTexture* shown = face->getTexture();
 	U32 want_pool = shown ? LLPipeline::getPoolTypeFromTE(te, shown) : 0;
-	if (want_pool != 0 && face->getPoolType() != want_pool)
-	{
-		face->setPoolType(want_pool);
-		face_changed = true;
-		if (vol->mDrawable.notNull())
-		{
-			gPipeline.markTextured(vol->mDrawable);
-		}
-	}
+	// Do not force the pool here. rebuildGeom() already picks the pool from the
+	// TE once the material is ready; forcing it again makes faces flip between
+	// the PBR pool and the classic/mask/fullbright pools every frame, which
+	// triggers a rebuild storm (and runaway VBO pool growth) for the whole scene.
 	if (!sharedPlaceholder(classic) && classic != base && classic != normal && classic != orm && classic != emissive && classic->getTotalNumFaces() == 0)
 	{
 		if ((S32)classic->getBoostLevel() != (S32)LLGLTexture::BOOST_NONE || classic->getMaxVirtualSize() > 0.f)
@@ -1069,7 +1027,6 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 			face_changed = true;
 		}
 	}
-	pinkFaceLog(vol, face, index, te, classic, base, mat, want_pool, "ready");
 	rebuildWornFace(vol, face_changed);
 }
 void LLVOVolume::updateTextureVirtualSize(bool forced)

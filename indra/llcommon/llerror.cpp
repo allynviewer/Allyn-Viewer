@@ -32,6 +32,7 @@
 #ifdef __GNUC__
 # include <cxxabi.h>
 #endif
+#include <fstream>
 #include <sstream>
 #if !LL_WINDOWS
 # include <syslog.h>
@@ -94,7 +95,16 @@ namespace {
 	{
 	public:
 		RecordToFile(const std::string& filename)
+			: mFileName(filename),
+			  mBytesWritten(0)
 		{
+			{
+				std::ifstream existing(filename.c_str(), std::ios::binary | std::ios::ate);
+				if (existing)
+				{
+					mBytesWritten = (std::streamoff)existing.tellg();
+				}
+			}
 			mFile.open(filename.c_str(), std::ios_base::out | std::ios_base::app);
 			if (!mFile)
 			{
@@ -114,8 +124,56 @@ namespace {
 			if (level < LLError::LEVEL_WARN)
 				return;
 			mFile << message << std::endl;
+			mBytesWritten += (std::streamoff)message.size() + 1;
+			if (mBytesWritten > MAX_LOG_BYTES)
+			{
+				trim();
+			}
 		}
 	private:
+		void trim()
+		{
+			mFile.close();
+			mBytesWritten = 0;
+			std::ifstream in(mFileName.c_str(), std::ios::binary);
+			if (in)
+			{
+				in.seekg(0, std::ios::end);
+				std::streamoff tamanho = in.tellg();
+				if (tamanho > 0)
+				{
+					std::streamoff inicio = 0;
+					if (tamanho > KEEP_LOG_BYTES)
+					{
+						inicio = tamanho - KEEP_LOG_BYTES;
+					}
+					in.seekg(inicio);
+					std::string dados((size_t)(tamanho - inicio), '\0');
+					in.read(&dados[0], (std::streamsize)dados.size());
+					dados.resize((size_t)in.gcount());
+					if (inicio > 0)
+					{
+						size_t nl = dados.find('\n');
+						if (nl != std::string::npos)
+						{
+							dados.erase(0, nl + 1);
+						}
+					}
+					in.close();
+					std::ofstream out(mFileName.c_str(), std::ios::binary | std::ios::trunc);
+					if (out)
+					{
+						out.write(dados.data(), (std::streamsize)dados.size());
+					}
+					mBytesWritten = (std::streamoff)dados.size();
+				}
+			}
+			mFile.open(mFileName.c_str(), std::ios_base::out | std::ios_base::app);
+		}
+		static constexpr std::streamoff MAX_LOG_BYTES = 4 * 1024 * 1024;
+		static constexpr std::streamoff KEEP_LOG_BYTES = 1024 * 1024;
+		std::string mFileName;
+		std::streamoff mBytesWritten;
 		llofstream mFile;
 	};
 	class RecordToStderr : public LLError::Recorder

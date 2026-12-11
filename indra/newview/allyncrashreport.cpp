@@ -190,6 +190,39 @@ namespace
 			if (contem(baixo, agulhas[i]))
 				return true;
 		}
+		// Ruído rotineiro de carregamento/asset que não ajuda a localizar o
+		// crash. Sem isso o relatório envia milhares de linhas inúteis e o
+		// motivo real fica escondido.
+		const char* ruido[] = {
+			"createshader: attempting to create shader program with duplicate name",
+			"could not link driven params",
+			"llmeshrepository::notifyloadedmeshes: mesh gate",
+			"llrenderpass::pushbatch: idx_face",
+			"llrenderpass::pushbatch: obj=",
+			"capsrecvforregion: once",
+			"onattachmentarrived: att attachment was unexpected",
+			"importfile: unknown keyword",
+			"processimagenotindatabase",
+			"setismissingasset",
+			"fetch failure, setting as missing",
+			"llvocache::readfromcache: no handle map entry",
+			"llviewermediawebprofileresponder::completedraw",
+			"lsingleton<class lluictrl::",
+			"lldir::getlindenuserdir",
+			"llviewerregion::getcapability: getcapability called before caps received",
+			"process_agent_movement_complete",
+			"llkeyframemotion::",
+			"llwearable::importstream: wearable parameter mismatch",
+			"basefeaturesreceived::httpfailure",
+			"basefeaturesreceived::retry",
+			"agentstateresponder::httpfailure",
+			"lleventpollresponder::httpfailure"
+		};
+		for (size_t i = 0; i < sizeof(ruido) / sizeof(ruido[0]); ++i)
+		{
+			if (contem(baixo, ruido[i]))
+				return true;
+		}
 		return false;
 	}
 
@@ -329,11 +362,21 @@ namespace
 		}
 	}
 
+	bool comecaComTimestamp(const std::string& linha)
+	{
+		return linha.size() >= 20
+			&& linha[4] == '-' && linha[7] == '-'
+			&& linha[10] == 'T'
+			&& linha[13] == ':' && linha[16] == ':'
+			&& linha[19] == 'Z';
+	}
+
 	std::string limparTexto(const std::string& entrada)
 	{
 		std::string saida;
 		saida.reserve(entrada.size());
 		size_t i = 0;
+		bool descartar_bloco = false;
 		while (i < entrada.size())
 		{
 			size_t fim = entrada.find('\n', i);
@@ -343,7 +386,14 @@ namespace
 			if (!linha.empty() && linha[linha.size() - 1] == '\r')
 				linha.erase(linha.size() - 1);
 			std::string baixo = minusculo(linha);
-			if (!linhaDescartada(baixo))
+			// Mensagens de log podem ter várias linhas (XML/HTML de resposta
+			// HTTP, stack traces). Se a primeira linha cai no filtro, as
+			// continuações também precisam cair.
+			const bool nova_entrada = comecaComTimestamp(linha)
+				|| linha.compare(0, 15, "Excecao Windows") == 0;
+			if (nova_entrada)
+				descartar_bloco = linhaDescartada(baixo);
+			if (!descartar_bloco)
 			{
 				redactIpv4(linha);
 				redactEmail(linha);
@@ -482,11 +532,10 @@ namespace
 		return ss.str();
 	}
 
-	void abrirLogSessao(bool cortar)
+	void abrirLogSessao()
 	{
 		std::string session = arquivoLog("Allyn-session.log");
-		if (cortar)
-			cortarSeGrande(session);
+		cortarSeGrande(session);
 		LLError::logToFile(session);
 	}
 
@@ -592,6 +641,7 @@ void AllynCrashReport::prepararSessao(bool segundaInstancia)
 	if (segundaInstancia)
 		return;
 	apagarNaoEssenciais();
+	cortarSeGrande(arquivoLog("Allyn-session.pending.log"));
 	bool anormal = gLastExecEvent != LAST_EXEC_NORMAL;
 	std::string session = arquivoLog("Allyn-session.log");
 	if (anormal)
@@ -621,12 +671,12 @@ void AllynCrashReport::prepararSessao(bool segundaInstancia)
 		if (existe(estatico))
 			copiarArquivo(estatico, arquivoLog("Allyn-debug-static.pending.xml"));
 		gravarEvento();
-		abrirLogSessao(false);
+		abrirLogSessao();
 	}
 	else
 	{
 		apagarSessaoSemCrash();
-		abrirLogSessao(false);
+		abrirLogSessao();
 	}
 }
 

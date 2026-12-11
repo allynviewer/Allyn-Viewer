@@ -765,6 +765,21 @@ BOOL LLViewerShaderMgr::loadShadersDeferred()
 		gDeferredPBRProgram.mShaderFiles.push_back(make_pair("deferred/pbropaqueF.glsl", GL_FRAGMENT_SHADER_ARB));
 		gDeferredPBRProgram.mShaderLevel = mVertexShaderLevel[SHADER_DEFERRED];
 		success = gDeferredPBRProgram.createShader(NULL, NULL);
+		if (!success || !gDeferredPBRProgram.mProgramObject)
+		{
+			LL_WARNS("ShaderLoading") << "Deferred PBR Shader failed level="
+				<< mVertexShaderLevel[SHADER_DEFERRED]
+				<< " prog=" << gDeferredPBRProgram.mProgramObject
+				<< LL_ENDL;
+			gDeferredPBRProgram.mProgramObject = 0;
+			success = TRUE;
+		}
+		else
+		{
+			LL_INFOS("ShaderLoading") << "Deferred PBR Shader ready prog="
+				<< gDeferredPBRProgram.mProgramObject
+				<< LL_ENDL;
+		}
 	}
 	if (success)
 	{

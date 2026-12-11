@@ -133,28 +133,39 @@ volatile U8* LLVBOPool::allocate(U32& name, U32 size, U32 seed)
 		{
 			mMissCount[i]++;
 		}
-		if (mType == GL_ARRAY_BUFFER_ARB)
+		bool mapped = !(LLVertexBuffer::sDisableVBOMapping || mUsage != GL_DYNAMIC_DRAW_ARB);
+		if (mapped)
 		{
-			LLVertexBuffer::sAllocatedBytes += size;
+			glBufferDataARB(mType, size, nullptr, GL_STATIC_DRAW_ARB);
 		}
 		else
-		{
-			LLVertexBuffer::sAllocatedIndexBytes += size;
-		}
-		if (LLVertexBuffer::sDisableVBOMapping || mUsage != GL_DYNAMIC_DRAW_ARB)
 		{
 			glBufferDataARB(mType, size, nullptr, mUsage);
 			ret = (U8*)ll_aligned_malloc<64>(size);
 		}
+		bool usable = mapped || ret != nullptr;
+		if (usable)
+		{
+			if (mType == GL_ARRAY_BUFFER_ARB)
+			{
+				LLVertexBuffer::sAllocatedBytes += size;
+			}
+			else
+			{
+				LLVertexBuffer::sAllocatedIndexBytes += size;
+			}
+		}
 		else
 		{
-			glBufferDataARB(mType, size, nullptr, GL_STATIC_DRAW_ARB);
+			// Out of memory: drop the GL buffer instead of leaking it or keeping
+			// an unusable record on the free list.
+			deleteBuffer(name);
 		}
 		if (!seed)
 		{
 			glBindBufferARB(mType, 0);
 		}
-		if (seed)
+		if (seed && usable)
 		{
 			llassert(mFreeList.size() > i);
 			Record rec;
@@ -203,23 +214,37 @@ void LLVBOPool::release(U32 name, volatile U8* buffer, U32 size)
 }
 void LLVBOPool::seedPool()
 {
+	// Cap the amount of idle memory each pool may retain. Without this the pool
+	// grows to the historical peak of allocations per frame and never shrinks,
+	// which eventually makes ll_aligned_malloc fail (mMappedData allocation failedd).
+	static const U64 LL_VBO_POOL_MAX_SEED_BYTES = 64ull * 1024ull * 1024ull;
 	U32 dummy_name = 0;
 	if (mFreeList.size() < LL_VBO_POOL_SEED_COUNT)
 	{
 		mFreeList.resize(LL_VBO_POOL_SEED_COUNT);
 	}
+	U64 planned = (mType == GL_ARRAY_BUFFER_ARB) ? sBytesPooled : sIndexBytesPooled;
+	bool full = planned >= LL_VBO_POOL_MAX_SEED_BYTES;
 	static std::vector< U32 > sizes;
 	for (U32 i = 0; i < LL_VBO_POOL_SEED_COUNT; i++)
 	{
-		if (mMissCount[i] > mFreeList[i].size())
+		if (!full && mMissCount[i] > mFreeList[i].size())
 		{
 			U32 size = i * LL_VBO_BLOCK_SIZE + LL_VBO_BLOCK_SIZE;
 			S32 count = mMissCount[i] - mFreeList[i].size();
 			for (S32 j = 0; j < count; ++j)
 			{
+				if (planned + size > LL_VBO_POOL_MAX_SEED_BYTES)
+				{
+					full = true;
+					break;
+				}
 				sizes.push_back(size);
+				planned += size;
 			}
 		}
+		// Only follow recent misses, not the historical peak.
+		mMissCount[i] = 0;
 	}
 	if (!sizes.empty())
 	{
@@ -232,8 +257,8 @@ void LLVBOPool::seedPool()
 		}
 		delete[] names;
 		glBindBufferARB(mType, 0);
+		sizes.clear();
 	}
-	sizes.clear();
 }
 void LLVBOPool::deleteReleasedBuffers()
 {
@@ -899,16 +924,34 @@ void LLVertexBuffer::placeFence() const
 void LLVertexBuffer::waitFence() const
 {
 }
+static volatile U8* allocatePoolBuffer(LLVBOPool& pool, U32& name, U32 size)
+{
+	volatile U8* data = pool.allocate(name, size);
+	if (!data)
+	{
+		// Out of memory: release idle pooled buffers and try once more before dying.
+		const bool vertex = (pool.mType == GL_ARRAY_BUFFER_ARB);
+		U64 pooled = vertex ? LLVBOPool::sBytesPooled : LLVBOPool::sIndexBytesPooled;
+		U64 allocated = vertex ? LLVertexBuffer::sAllocatedBytes : LLVertexBuffer::sAllocatedIndexBytes;
+		LL_WARNS() << "VBOOOM pool size " << size
+			<< " pooled_MB " << (pooled / (1024 * 1024))
+			<< " allocated_MB " << (allocated / (1024 * 1024))
+			<< " - cleaning pools and retrying" << LL_ENDL;
+		pool.cleanup();
+		data = pool.allocate(name, size);
+	}
+	return data;
+}
 void LLVertexBuffer::genBuffer(U32 size)
 {
 	mSize = vbo_block_size(size);
 	if (mUsage == GL_STREAM_DRAW_ARB)
 	{
-		mMappedData = sStreamVBOPool.allocate(mGLBuffer, mSize);
+		mMappedData = allocatePoolBuffer(sStreamVBOPool, mGLBuffer, mSize);
 	}
 	else
 	{
-		mMappedData = sDynamicVBOPool.allocate(mGLBuffer, mSize);
+		mMappedData = allocatePoolBuffer(sDynamicVBOPool, mGLBuffer, mSize);
 	}
 	if ((sDisableVBOMapping || mUsage != GL_DYNAMIC_DRAW_ARB) && !mMappedData)
 	{
@@ -921,11 +964,11 @@ void LLVertexBuffer::genIndices(U32 size)
 	mIndicesSize = vbo_block_size(size);
 	if (mUsage == GL_STREAM_DRAW_ARB)
 	{
-		mMappedIndexData = sStreamIBOPool.allocate(mGLIndices, mIndicesSize);
+		mMappedIndexData = allocatePoolBuffer(sStreamIBOPool, mGLIndices, mIndicesSize);
 	}
 	else
 	{
-		mMappedIndexData = sDynamicIBOPool.allocate(mGLIndices, mIndicesSize);
+		mMappedIndexData = allocatePoolBuffer(sDynamicIBOPool, mGLIndices, mIndicesSize);
 	}
 	if ((sDisableVBOMapping || mUsage != GL_DYNAMIC_DRAW_ARB) && !mMappedIndexData)
 	{

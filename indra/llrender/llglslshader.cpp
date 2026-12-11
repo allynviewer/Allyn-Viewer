@@ -361,7 +361,7 @@ BOOL LLGLSLShader::createShader(std::vector<LLStaticHashedString> * attributes,
     }
     else
     {
-        LL_WARNS("ShaderLoading") << "Attempting to create shader program with duplicate name: " << mName << LL_ENDL;
+        LL_INFOS("ShaderLoading") << "Attempting to create shader program with duplicate name: " << mName << LL_ENDL;
     }
     return success;
 }
