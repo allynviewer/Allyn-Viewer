@@ -38,6 +38,7 @@
 
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 
 extern S32 gLastExecDuration;
@@ -139,6 +140,60 @@ namespace
 		std::ofstream out(path.c_str(), std::ios::binary | std::ios::trunc);
 		if (out)
 			out.write(data.data(), (std::streamsize)data.size());
+	}
+
+	// Relógio das marcas de startup: milissegundos desde a criação deste
+	// processo. Usa o tempo de criação do FILETIME (constante) e o relógio
+	// atual, assim o valor é preciso mesmo que a primeira chamada seja tarde.
+	ULONGLONG msDesdeCriacaoDoProcesso()
+	{
+		static const ULONGLONG sCriacao = []() -> ULONGLONG
+		{
+			FILETIME criacao, saida, kernel, usuario;
+			if (!GetProcessTimes(GetCurrentProcess(), &criacao, &saida, &kernel, &usuario))
+			{
+				return 0;
+			}
+			ULARGE_INTEGER t;
+			t.LowPart = criacao.dwLowDateTime;
+			t.HighPart = criacao.dwHighDateTime;
+			return t.QuadPart / 10000ULL; // FILETIME conta em unidades de 100 ns
+		}();
+		if (sCriacao == 0)
+		{
+			return 0;
+		}
+		FILETIME agora;
+		GetSystemTimeAsFileTime(&agora);
+		ULARGE_INTEGER t;
+		t.LowPart = agora.dwLowDateTime;
+		t.HighPart = agora.dwHighDateTime;
+		ULONGLONG agoraMs = t.QuadPart / 10000ULL;
+		return agoraMs >= sCriacao ? agoraMs - sCriacao : 0;
+	}
+
+	std::string caminhoStartup()
+	{
+		// gDirUtilp nunca é nulo: ele só aponta para o LLDir de verdade depois
+		// de initAppDirs(). Antes disso o diretório de logs ainda está vazio,
+		// então confere se a pasta existe antes de confiar nele.
+		if (gDirUtilp)
+		{
+			std::string dir = gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "");
+			if (!dir.empty() && LLFile::isdir(dir))
+			{
+				return gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "Allyn.startup.log");
+			}
+		}
+		// Antes de initAppDirs() monta o caminho clássico para não perder a
+		// primeira marca.
+		char buffer[MAX_PATH] = { 0 };
+		const char* modelo = "%APPDATA%\\AllynViewer\\logs\\Allyn.startup.log";
+		if (ExpandEnvironmentStringsA(modelo, buffer, MAX_PATH) == 0 || buffer[0] == 0)
+		{
+			return std::string();
+		}
+		return std::string(buffer);
 	}
 
 	bool copiarArquivo(const std::string& de, const std::string& para)
@@ -695,6 +750,33 @@ void AllynCrashReport::prepararSessao(bool segundaInstancia)
 void AllynCrashReport::marcarEtapa(const char* etapa)
 {
 	sEtapa = etapa ? etapa : "desconhecida";
+}
+
+void AllynCrashReport::registrarInicio(const char* etapa)
+{
+	std::string caminho = caminhoStartup();
+	if (caminho.empty())
+	{
+		return;
+	}
+	cortarSeGrande(caminho);
+	SYSTEMTIME agora;
+	GetLocalTime(&agora);
+	std::ostringstream linha;
+	linha << std::setfill('0')
+	      << std::setw(2) << agora.wHour << ':'
+	      << std::setw(2) << agora.wMinute << ':'
+	      << std::setw(2) << agora.wSecond << '.'
+	      << std::setw(3) << agora.wMilliseconds
+	      << std::setfill(' ')
+	      << "  pid=" << std::setw(6) << (unsigned long)GetCurrentProcessId()
+	      << "  +" << std::setw(7) << msDesdeCriacaoDoProcesso() << " ms  "
+	      << (etapa ? etapa : "?") << "\r\n";
+	std::ofstream out(caminho.c_str(), std::ios::binary | std::ios::app);
+	if (out)
+	{
+		out << linha.str();
+	}
 }
 
 void AllynCrashReport::descartarSessaoLimpa()

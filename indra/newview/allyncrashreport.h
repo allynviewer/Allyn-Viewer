@@ -30,6 +30,10 @@ public:
 	static void enviarSePendente();
 	static void gravarPendenteDeExcecao(unsigned long codigo);
 	static void marcarEtapa(const char* etapa);
+	// Escreve uma linha com hora, pid e milissegundos desde a criação do
+	// processo em logs/Allyn.startup.log. Usado para medir o tempo de cada
+	// etapa de abertura do viewer.
+	static void registrarInicio(const char* etapa);
 
 private:
 	AllynCrashReport() = delete;

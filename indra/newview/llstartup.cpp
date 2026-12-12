@@ -186,6 +186,7 @@
 #include "llworldmapmessage.h"
 #include "llxfermanager.h"
 #include "pipeline.h"
+#include "allyncrashreport.h"
 #include "llappviewer.h"
 #include "llfasttimerview.h"
 #include "llfloatermap.h"
@@ -1115,6 +1116,22 @@ bool idle_startup()
 		progress += 0.02f;
 		display_startup();
 		LLSLURL start_slurl = LLStartUp::getStartSLURL();
+		if (!start_slurl.isSpatial())
+		{
+			// No auto-login o painel LLPanelLogin nunca e criado, e e ele quem
+			// normalmente inicializa o start SLURL com a preferencia
+			// "LoginLocation". Sem este fallback o parametro "start" sai vazio
+			// e o servidor rejeita o login com
+			// "Login start location has incorrect format".
+			std::string defaultStartLocation = gSavedSettings.getString("LoginLocation");
+			LLSLURL defaultStart(defaultStartLocation);
+			LLStartUp::setStartSLURL(defaultStart.isSpatial()
+									 ? defaultStart
+									 : LLSLURL(LLSLURL::SIM_LOCATION_HOME));
+			start_slurl = LLStartUp::getStartSLURL();
+			LL_INFOS("AppInit") << "Start SLURL ausente; usando preferencia '"
+								<< defaultStartLocation << "'" << LL_ENDL;
+		}
 		std::stringstream start;
 		LLSLURL::SLURL_TYPE start_slurl_type = start_slurl.getType();
 		switch ( start_slurl_type )
@@ -2734,6 +2751,10 @@ void LLStartUp::setStartupState( EStartupState state )
 	LL_INFOS("AppInit") << "Startup state changing from " <<
 		getStartupStateString() << " to " <<
 		startupStateToString(state) << LL_ENDL;
+	{
+		std::string marca = "estado:" + startupStateToString(state);
+		AllynCrashReport::registrarInicio(marca.c_str());
+	}
 	getPhases().stopPhase(getStartupStateString());
 	gStartupState = state;
 	gDebugInfo["StartupState"] = startupStateToString(state);

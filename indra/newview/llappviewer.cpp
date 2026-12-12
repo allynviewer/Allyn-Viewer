@@ -467,6 +467,7 @@ LLAppViewer::LLAppViewer() :
 		}
 		gDirUtilp->initAppDirs("AllynViewer", newview_path);
 	}
+	AllynCrashReport::registrarInicio("app:dirs");
 	sInstance = this;
 	initLoggingAndGetLastDuration();
 	processMarkerFiles();
@@ -641,6 +642,7 @@ static void safeJoystickInit()
 }
 bool LLAppViewer::init()
 {
+	AllynCrashReport::registrarInicio("init:inicio");
 #ifdef USE_CRASHPAD
 	initCrashReporting();
 #endif
@@ -777,10 +779,12 @@ bool LLAppViewer::init()
 		return false;
 	}
 	LL_INFOS("InitInfo") << "Cache initialization is done." << LL_ENDL ;
+	AllynCrashReport::registrarInicio("init:cache");
 	LLMainLoopRepeater::instance().start();
 	gGLActive = TRUE;
 	initWindow();
 	LL_INFOS("InitInfo") << "Window is initialized." << LL_ENDL ;
+	AllynCrashReport::registrarInicio("init:janela");
 	LLCubeMap::sUseCubeMaps = LLFeatureManager::getInstance()->isFeatureAvailable("RenderCubeMap");
 	LLInitClassList::instance().fireCallbacks();
 	LLFolderViewItem::initClass();
@@ -1943,6 +1947,7 @@ bool LLAppViewer::initWindow()
 		}
 		gPipeline.init();
 		LL_INFOS("AppInit") << "gPipeline Initialized" << LL_ENDL;
+		AllynCrashReport::registrarInicio("init:pipeline-gl");
 		stop_glerror();
 		gGL.restoreVertexBuffers();
 		gViewerWindow->initGLDefaults();
@@ -1960,6 +1965,7 @@ bool LLAppViewer::initWindow()
 	gViewerWindow->setCursor(UI_CURSOR_WAIT);
 	gViewerWindow->initBase();
 	LL_INFOS("AppInit") << "Window initialization done." << LL_ENDL;
+	AllynCrashReport::registrarInicio("init:fim");
 	return true;
 }
 void LLAppViewer::writeDebugInfo(bool isStatic)
@@ -3777,6 +3783,7 @@ void LLAppViewer::handleLoginComplete()
 	LLNotifications::instance().onLoginCompleted();
 	LLUUID id(gInventory.findCategoryUUIDForType(LLFolderType::FT_INBOX, true));
 	if (id.notNull()) gInventory.consolidateForType(id, LLFolderType::FT_INBOX);
+	AllynCrashReport::registrarInicio("login:completo");
 	writeDebugInfo();
 	AllynPresence::start();
 }

@@ -145,6 +145,7 @@ int APIENTRY WINMAIN(HINSTANCE hInstance,
                      LPSTR     lpCmdLine,
                      int       nCmdShow)
 {
+	AllynCrashReport::registrarInicio("winmain");
 	const S32 MAX_HEAPS = 255;
 	DWORD heap_enable_lfh_error[MAX_HEAPS];
 	S32 num_heaps = 0;
@@ -210,6 +211,7 @@ int APIENTRY WINMAIN(HINSTANCE hInstance,
 	}
 	if(!LLApp::isQuitting())
 	{
+		AllynCrashReport::registrarInicio("mainloop");
 		viewer_app_ptr->mainLoop();
 	}
 	if (!LLApp::isError())

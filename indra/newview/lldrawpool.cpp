@@ -523,7 +523,7 @@ static void allynPickSpan(const LLVector3& bmin, const LLVector3& bmax, F32& bot
 	span_h = len;
 	axis = (F32)ax;
 }
-static bool allynMeshSpan(LLViewerObject* obj, F32& bottom, F32& span_h, F32& axis)
+static bool allynComputeMeshSpan(LLViewerObject* obj, F32& bottom, F32& span_h, F32& axis)
 {
 	LLVOVolume* vol = dynamic_cast<LLVOVolume*>(obj);
 	if (!vol)
@@ -576,6 +576,53 @@ static bool allynMeshSpan(LLViewerObject* obj, F32& bottom, F32& span_h, F32& ax
 		return false;
 	}
 	allynPickSpan(bmin, bmax, bottom, span_h, axis);
+	return true;
+}
+struct AllynSpanCache
+{
+	F32 bottom;
+	F32 span_h;
+	F32 axis;
+	bool valid;
+};
+static std::map<LLViewerObject*, AllynSpanCache> sAllynSpanCache;
+static U32 sAllynSpanCacheFrame = (U32)-1;
+static bool allynMeshSpan(LLViewerObject* obj, F32& bottom, F32& span_h, F32& axis)
+{
+	if (!obj)
+	{
+		return false;
+	}
+	if (sAllynSpanCacheFrame != gFrameCount)
+	{
+		sAllynSpanCacheFrame = gFrameCount;
+		sAllynSpanCache.clear();
+	}
+	std::map<LLViewerObject*, AllynSpanCache>::const_iterator it = sAllynSpanCache.find(obj);
+	if (it != sAllynSpanCache.end())
+	{
+		if (!it->second.valid)
+		{
+			return false;
+		}
+		bottom = it->second.bottom;
+		span_h = it->second.span_h;
+		axis = it->second.axis;
+		return true;
+	}
+	AllynSpanCache entry;
+	entry.bottom = bottom;
+	entry.span_h = span_h;
+	entry.axis = axis;
+	entry.valid = allynComputeMeshSpan(obj, entry.bottom, entry.span_h, entry.axis);
+	sAllynSpanCache[obj] = entry;
+	if (!entry.valid)
+	{
+		return false;
+	}
+	bottom = entry.bottom;
+	span_h = entry.span_h;
+	axis = entry.axis;
 	return true;
 }
 static bool allynExtentSpan(const LLVector4a& emin, const LLVector4a& emax, LLViewerObject* probe, F32& bottom, F32& span_h, F32& axis)
@@ -703,10 +750,10 @@ struct AllynLoadState
 	bool reported;
 	bool rehold_block_logged;
 	bool body_logged;
-	bool soft_revealed;
-	F32 revealed_at;
 	F32 bar;
 	S32 worn_seen;
+	LLUUID worn_sig;
+	S32 pending_seen;
 	F32 worn_changed;
 	bool valid;
 };
@@ -882,10 +929,10 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 		st.reported = false;
 		st.rehold_block_logged = false;
 		st.body_logged = false;
-		st.soft_revealed = false;
-		st.revealed_at = -1.f;
 		st.bar = -1.f;
 		st.worn_seen = -1;
+		st.worn_sig.setNull();
+		st.pending_seen = -1;
 		st.worn_changed = st.first_seen;
 		st.last_refresh = -1000.f;
 		st.next_hurry = 0.f;
@@ -900,70 +947,83 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 	st.last_refresh = gFrameTimeSeconds;
 	if (st.shown_once)
 	{
-		S32 re_mesh_wait = 0;
-		S32 re_face_pending = 0;
+		st.hold = false;
+		st.bar = -1.f;
 		S32 re_worn = 0;
+		LLUUID re_sig;
 		for (U32 i = 0; i < av->mAttachedObjectsVector.size(); ++i)
 		{
-			LLViewerObject* worn_obj = av->mAttachedObjectsVector[i].first;
-			if (!worn_obj || worn_obj->isDead() || worn_obj->isHUDAttachment())
+			LLViewerObject* o = av->mAttachedObjectsVector[i].first;
+			if (o && !o->isDead() && !o->isHUDAttachment())
 			{
-				continue;
-			}
-			++re_worn;
-			LLVOVolume* vol = dynamic_cast<LLVOVolume*>(worn_obj);
-			if (vol && vol->isMesh())
-			{
-				LLVolume* volume = vol->getVolume();
-				if (!(volume && volume->isMeshAssetLoaded() && volume->getNumVolumeFaces() > 0))
-				{
-					++re_mesh_wait;
-				}
-			}
-			const S32 faces = llmin((S32)worn_obj->getNumFaces(), (S32)worn_obj->getNumTEs());
-			for (S32 f = 0; f < faces; ++f)
-			{
-				if (allynImagePendingCore(worn_obj->getTEImage((U8)f), worn_obj->getTE((U8)f), worn_obj))
-				{
-					++re_face_pending;
-				}
+				++re_worn;
+				re_sig ^= o->getID();
 			}
 		}
-		if (re_worn != st.worn_seen)
+		if (re_worn != st.worn_seen || re_sig != st.worn_sig)
 		{
 			st.first_seen = gFrameTimeSeconds;
 			st.hurry_count = 0;
 			st.next_hurry = 0.f;
-			st.soft_revealed = false;
 			st.worn_seen = re_worn;
+			st.worn_sig = re_sig;
 		}
-		const S32 re_pending = (S32)av->mPendingAttachment.size();
-		const F32 re_waited = gFrameTimeSeconds - st.first_seen;
-		const F32 since_reveal = st.revealed_at < 0.f ? 0.f : (gFrameTimeSeconds - st.revealed_at);
-		const bool incomplete = re_pending > 0
-			|| (!st.soft_revealed && (re_mesh_wait > 0 || re_face_pending > 0));
-		const bool can_rehold = incomplete && re_waited < 90.f && since_reveal >= 1.f;
-		if ((re_mesh_wait > 0 || re_face_pending > 0)
-			&& gFrameTimeSeconds >= st.next_hurry && st.hurry_count < 6)
+		if (gFrameTimeSeconds >= st.next_hurry && st.hurry_count < 6)
 		{
-			allynHurryAvatar(av);
-			st.next_hurry = gFrameTimeSeconds + 5.f * (F32)(1 << st.hurry_count);
-			++st.hurry_count;
+			const S32 re_pending = (S32)av->mPendingAttachment.size();
+			S32 re_mesh_wait = 0;
+			for (U32 i = 0; i < av->mAttachedObjectsVector.size(); ++i)
+			{
+				LLViewerObject* o = av->mAttachedObjectsVector[i].first;
+				if (!o || o->isDead() || o->isHUDAttachment())
+				{
+					continue;
+				}
+				LLVOVolume* vol = dynamic_cast<LLVOVolume*>(o);
+				if (vol && vol->isMesh())
+				{
+					LLVolume* v = vol->getVolume();
+					if (!(v && v->isMeshAssetLoaded() && v->getNumVolumeFaces() > 0))
+					{
+						++re_mesh_wait;
+					}
+				}
+			}
+			if (re_pending == 0 && re_mesh_wait == 0)
+			{
+				st.next_hurry = gFrameTimeSeconds + 5.f;
+			}
+			else
+			{
+				S32 re_face_pending = 0;
+				for (U32 i = 0; i < av->mAttachedObjectsVector.size(); ++i)
+				{
+					LLViewerObject* o = av->mAttachedObjectsVector[i].first;
+					if (!o || o->isDead() || o->isHUDAttachment())
+					{
+						continue;
+					}
+					const S32 faces = llmin((S32)o->getNumFaces(), (S32)o->getNumTEs());
+					for (S32 f = 0; f < faces; ++f)
+					{
+						if (allynImagePendingCore(o->getTEImage((U8)f), o->getTE((U8)f), o))
+						{
+							++re_face_pending;
+						}
+					}
+				}
+				if (re_mesh_wait > 0 || re_face_pending > 0)
+				{
+					allynHurryAvatar(av);
+					st.next_hurry = gFrameTimeSeconds + 5.f * (F32)(1 << st.hurry_count);
+					++st.hurry_count;
+				}
+				else
+				{
+					st.next_hurry = gFrameTimeSeconds + 5.f;
+				}
+			}
 		}
-		if (!can_rehold)
-		{
-			st.hold = false;
-			st.bar = -1.f;
-			return;
-		}
-		st.shown_once = false;
-		st.reported = false;
-		st.rehold_block_logged = false;
-		st.soft_revealed = false;
-		st.revealed_at = -1.f;
-		st.loading_at = gFrameTimeSeconds;
-		st.hold = true;
-		st.bar = st.shown > 0.f ? st.shown : 0.1f;
 		return;
 	}
 	F32 done = 0.f;
@@ -1011,9 +1071,10 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 	total += 2.f * (F32)pending;
 	const F32 now = gFrameTimeSeconds;
 	const F32 waited = now - st.first_seen;
-	if (worn != st.worn_seen)
+	if (worn != st.worn_seen || pending != st.pending_seen)
 	{
 		st.worn_seen = worn;
+		st.pending_seen = pending;
 		st.worn_changed = now;
 	}
 	const S32 mesh_have = mesh_total - mesh_wait;
@@ -1024,8 +1085,9 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 			|| (waited >= 45.f && mesh_have > 0));
 	const bool geom_ok = geom || geom_soft;
 	const bool parts_ready = appearance && bakes_ready && geom_ok;
-	const bool worn_stable = (now - st.worn_changed) >= 1.f;
-	const bool await_attachments = !av->isSelf() && worn == 0 && pending == 0 && waited < 12.f;
+	const F32 quiet = av->isSelf() ? 5.f : 3.f;
+	const bool worn_stable = (now - st.worn_changed) >= quiet;
+	const bool await_attachments = worn == 0 && pending == 0 && waited < (av->isSelf() ? 10.f : 12.f);
 	const bool complete = appearance && bakes_ready && geom && textures && worn_stable && !await_attachments;
 	const bool almost = parts_ready && worn_stable && !await_attachments
 		&& pending == 0 && face_total > 0
@@ -1048,9 +1110,10 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 	const bool settled = since > delay || (textures && since > 1.f);
 	if (!still && (settled || past))
 	{
+		LL_INFOS() << "allyn reveal id=" << av->getID() << " self=" << av->isSelf()
+			<< " waited=" << waited << " worn=" << worn << " pending=" << pending
+			<< " mesh_wait=" << mesh_wait << LL_ENDL;
 		st.shown_once = true;
-		st.soft_revealed = almost && !complete;
-		st.revealed_at = now;
 		st.hold = false;
 		st.bar = -1.f;
 		return;

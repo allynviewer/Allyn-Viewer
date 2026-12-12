@@ -33,6 +33,7 @@
 #include "llviewerprecompiledheaders.h"
 #include "llviewerregion.h"
 #include "indra_constants.h"
+#include "allyncrashreport.h"
 #include "llaisapi.h"
 #include "llavatarnamecache.h"
 #include "llmath.h"
@@ -96,6 +97,10 @@ void newRegionEntry(LLViewerRegion& region)
 {
     LL_INFOS("LLViewerRegion") << "Entering region [" << region.getName() << "]" << LL_ENDL;
     gDebugInfo["CurrentRegion"] = region.getName();
+    {
+        std::string marca = "mundo:regiao " + region.getName();
+        AllynCrashReport::registrarInicio(marca.c_str());
+    }
     LLAppViewer::instance()->writeDebugInfo();
 }
 }
