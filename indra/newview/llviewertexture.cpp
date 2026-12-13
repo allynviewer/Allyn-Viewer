@@ -1179,6 +1179,10 @@ void LLViewerFetchedTexture::addToCreateTexture()
 	}
 	return;
 }
+S64 LLViewerFetchedTexture::allynRawBytes() const
+{
+	return mRawImage.notNull() ? (S64)mRawImage->getDataSize() : 0;
+}
 bool LLViewerFetchedTexture::cancelStaleCreate()
 {
 	if (mBoostLevel >= LLGLTexture::BOOST_SCULPTED)

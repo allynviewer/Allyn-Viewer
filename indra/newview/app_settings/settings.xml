@@ -13269,6 +13269,72 @@ This should be as low as possible, but too low may break functionality</string>
       <key>Value</key>
       <real>50.0</real>
     </map>
+    <key>AllynLoadTargetFps</key>
+    <map>
+      <key>Comment</key>
+      <string>Frame rate below which texture loading is throttled. Higher values start throttling earlier.</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>30.0</real>
+    </map>
+    <key>AllynBackgroundLoadScale</key>
+    <map>
+      <key>Comment</key>
+      <string>Maximum fraction of the texture load scale used while the viewer does not have focus (0.1 - 1.0)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.3</real>
+    </map>
+    <key>AllynTextureHttpMax</key>
+    <map>
+      <key>Comment</key>
+      <string>Maximum number of concurrent texture HTTP requests allowed by the load governor</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>12</integer>
+    </map>
+    <key>AllynRawMemoryMB</key>
+    <map>
+      <key>Comment</key>
+      <string>Decoded raw image memory budget in MB before texture decoding is held back</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>512</integer>
+    </map>
+    <key>AllynFocusPriority</key>
+    <map>
+      <key>Comment</key>
+      <string>Lower the viewer process priority while it does not have focus</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>AllynBackgroundVisibleMs</key>
+    <map>
+      <key>Comment</key>
+      <string>Main loop sleep in milliseconds for a visible but unfocused viewer (1 - 250)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>50</integer>
+    </map>
     <key>RenderAvatarCloth</key>
     <map>
       <key>Comment</key>

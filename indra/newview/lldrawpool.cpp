@@ -1110,9 +1110,6 @@ static void allynRefreshAvatarLoad(LLVOAvatar* av)
 	const bool settled = since > delay || (textures && since > 1.f);
 	if (!still && (settled || past))
 	{
-		LL_INFOS() << "allyn reveal id=" << av->getID() << " self=" << av->isSelf()
-			<< " waited=" << waited << " worn=" << worn << " pending=" << pending
-			<< " mesh_wait=" << mesh_wait << LL_ENDL;
 		st.shown_once = true;
 		st.hold = false;
 		st.bar = -1.f;

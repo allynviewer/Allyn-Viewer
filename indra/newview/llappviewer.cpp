@@ -938,6 +938,20 @@ bool LLAppViewer::mainLoop()
 			SET_CRASHPAD_ANNOTATION_VALUE(memory_alloc, fmt::to_string((LLMemory::getCurrentRSS() >> 10)/1000.f));
 #endif
 			checkMemory() ;
+#if LL_WINDOWS
+			{
+				static LLCachedControl<bool> focus_priority(gSavedSettings, "AllynFocusPriority", true);
+				static bool prio_set = false;
+				static bool prio_focus = true;
+				const bool has_focus = gFocusMgr.getAppHasFocus();
+				if (focus_priority && (!prio_set || has_focus != prio_focus))
+				{
+					prio_set = true;
+					prio_focus = has_focus;
+					SetPriorityClass(GetCurrentProcess(), has_focus ? NORMAL_PRIORITY_CLASS : BELOW_NORMAL_PRIORITY_CLASS);
+				}
+			}
+#endif
 			if (restore_rendering_masks)
 			{
 				gPipeline.popRenderDebugFeatureMask();
@@ -1067,7 +1081,8 @@ bool LLAppViewer::mainLoop()
 							&& !gViewerWindow->getWindow()->getMinimized();
 						if (window_on_screen)
 						{
-							milliseconds_to_sleep = llmin(milliseconds_to_sleep, 16);
+							static LLCachedControl<S32> s_visible_bg_ms(gSavedSettings, "AllynBackgroundVisibleMs", 50);
+							milliseconds_to_sleep = llclamp((S32)s_visible_bg_ms, 1, 250);
 						}
 						const S32 elapsed_ms = (S32)(frameTimer.getElapsedTimeF64() * 1000.0);
 						if (elapsed_ms < milliseconds_to_sleep)
@@ -1488,6 +1503,10 @@ bool LLAppViewer::initThreads()
 		if (override_threads > 0)
 		{
 			decode_threads = llclamp((S32)override_threads, 1, 16);
+		}
+		else if (mSecondInstance)
+		{
+			decode_threads = llmin(decode_threads, 2);
 		}
 	}
 	LL_INFOS() << "Starting image decode with " << decode_threads << " threads" << LL_ENDL;

@@ -657,6 +657,7 @@ set(viewer_HEADER_FILES
     alfloaterteleportretrychoice.h
     alfloaterteleportretrystatus.h
     alteleportretrycontroller.h
+    allynloadgovernor.h
     allynpresence.h
     allynupdate.h
     aoremotectrl.h

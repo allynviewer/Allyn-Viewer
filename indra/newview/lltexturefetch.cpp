@@ -62,6 +62,7 @@
 #include "llbuffer.h"
 #include "llhttpretrypolicy.h"
 #include "hippogridmanager.h"
+#include "allynloadgovernor.h"
 const U32 FETCH_WAIT_PRIORITY = 1;
 const F32 FETCH_UNPLACED_WAIT = 8.f;
 const S32 TEXTURE_HTTP_HIGH_WATER = 24;
@@ -710,6 +711,32 @@ DecodeStage classifyDecodeStage(bool unseen, bool have_all, S32 discard, S32 fin
 	return DECODE_STAGE_NONE;
 }
 const U32 REFINE_STARVE_PROMOTE_AFTER = 32u;
+}
+static bool allynRawGateClosed()
+{
+	static bool closed = false;
+	static U64 closed_at = 0;
+	static U64 last_pass = 0;
+	const S64 raw = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
+	const S64 limit = AllynLoad::state().raw_limit.load();
+	const U64 now = LLTimer::getTotalTime();
+	if (closed)
+	{
+		if (raw < limit * 9 / 10) closed = false;
+	}
+	else if (raw > limit)
+	{
+		closed = true;
+		closed_at = now;
+		last_pass = now;
+	}
+	if (!closed) return false;
+	if (now - closed_at > (U64)3000000 && now - last_pass > (U64)500000)
+	{
+		last_pass = now;
+		return false;
+	}
+	return true;
 }
 const char* LLTextureFetchWorker::sStateDescs[] = {
 	"INVALID",
@@ -1452,7 +1479,8 @@ bool LLTextureFetchWorker::doWork(S32 param)
 			setPriority(parkedFetchPriority(rank));
 			return false;
 		}
-		const S32 world_http_cap = ((S32)mFetcher->mWearFirstWaiting > 0) ? llmax(12, tex_water - 8) : tex_water;
+		const S32 wear_reserve = llmin(8, tex_water / 3);
+		const S32 world_http_cap = ((S32)mFetcher->mWearFirstWaiting > 0) ? (tex_water - wear_reserve) : tex_water;
 		if (world_tex && http_inflight >= world_http_cap)
 		{
 			mFetcher->mHttpBlockWorld += 1;
@@ -1855,12 +1883,23 @@ bool LLTextureFetchWorker::doWork(S32 param)
 			setState(DONE);
 			return false;
 		}
-		S32 slots = mFetcher->mDecodeSlots;
+		S32 slots = AllynLoad::decodeSlots(mFetcher->mDecodeSlots);
 		if (slots < 1)
 		{
 			slots = 1;
 		}
-		bool slots_full = (S32)mFetcher->mDecodesInFlight >= slots;
+		// Allyn: never hold a first show (nothing decoded yet).  Holding it is
+		// what leaves an object stuck as hologram/gray: the raw gate stays
+		// closed for hours once raw memory is above the limit, so a texture
+		// that never got its first decode would never get one at all.
+		// Sharpening an already-visible texture is exempt from the gate only
+		// while raw memory stays below twice the limit, so growth is bounded.
+		const bool first_show = mFinestDecoded < 0;
+		const bool visible_sharpen = !first_show && mScreenPixels >= 128.f
+			&& *AIAccess<S64>(LLImageRaw::sGlobalRawMemory) < AllynLoad::state().raw_limit.load() * 2;
+		const bool raw_held = !first_show && !mUrgent && !mInterface
+			&& !visible_sharpen && allynRawGateClosed();
+		bool slots_full = ((S32)mFetcher->mDecodesInFlight >= slots) || raw_held;
 		bool wear_waiting = (S32)mFetcher->mWearFirstWaiting > 0;
 		bool early_waiting = (S32)mFetcher->mFirstShowWaiting > 0 || (S32)mFetcher->mFirstCompleteWaiting > 0;
 		bool allow_starve = (U32)mFetcher->mRefineStarveSkip >= REFINE_STARVE_PROMOTE_AFTER;
@@ -3032,11 +3071,13 @@ S32 LLTextureFetch::textureHttpWater() const
 	{
 		return 4;
 	}
-	if ((S32)mHttpSendWaiting >= 100)
-	{
-		return TEXTURE_HTTP_COLD_WATER;
-	}
-	return TEXTURE_HTTP_HIGH_WATER;
+	const S32 cap = AllynLoad::state().http_max.load();
+	S32 base = ((S32)mHttpSendWaiting >= 100) ? TEXTURE_HTTP_COLD_WATER : TEXTURE_HTTP_HIGH_WATER;
+	base = llmin(base, cap);
+	// A focused viewer keeps a healthy floor: full resolution refines need HTTP
+	// slots of their own, and starving them keeps the screen blurry for a long time.
+	const S32 min_water = AllynLoad::focused() ? llmin(12, cap) : 4;
+	return llmax(min_water, (S32)(base * AllynLoad::scale() + 0.5f));
 }
 bool LLTextureFetch::deferFinerFetch() const
 {
@@ -3103,6 +3144,12 @@ bool LLTextureFetch::getRequestFinished(const LLUUID& id, S32& discard_level,
 			discard_level = worker->mDecodedDiscard;
 			raw = worker->mRawImage;
 			aux = worker->mAuxImage;
+			// Allyn: transfer ownership to the caller.  The worker otherwise
+			// keeps this reference until the texture is destroyed, pinning the
+			// full decoded image of every finished fetch (gigabytes in a busy
+			// region).  The viewer releases it right after the GPU upload.
+			worker->mRawImage = NULL;
+			worker->mAuxImage = NULL;
 			F32 cache_read_time = worker->mCacheReadTime;
 			if (cache_read_time != 0.f)
 			{
@@ -3307,7 +3354,7 @@ void LLTextureFetch::serviceWaits()
 	bool promoted_refine = false;
 	LLTextureFetchWorker* cap_workers[8];
 	S32 cap_count = 0;
-	S32 decode_room = mDecodeSlots - (S32)mDecodesInFlight;
+	S32 decode_room = AllynLoad::decodeSlots(mDecodeSlots) - (S32)mDecodesInFlight;
 	S32 http_cap = textureHttpWater() - getNumHTTPRequests();
 	if (decode_room > kCap)
 	{
@@ -3316,6 +3363,10 @@ void LLTextureFetch::serviceWaits()
 	if (decode_room < 0)
 	{
 		decode_room = 0;
+	}
+	if (decode_room > 1 && *AIAccess<S64>(LLImageRaw::sGlobalRawMemory) > AllynLoad::state().raw_limit.load())
+	{
+		decode_room = 1;
 	}
 	lockQueue();
 	for (map_t::iterator it = mRequestMap.begin(); it != mRequestMap.end(); ++it)

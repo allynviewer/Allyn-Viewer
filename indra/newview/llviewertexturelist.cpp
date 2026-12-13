@@ -65,6 +65,8 @@
 #include "llviewerwindow.h"
 #include "llprogressview.h"
 #include "llflexibleobject.h"
+#include "llfocusmgr.h"
+#include "allynloadgovernor.h"
 void (*LLViewerTextureList::sUUIDCallback)(void **, const LLUUID&) = NULL;
 U32Bits LLViewerTextureList::sTextureBits(0);
 U32 LLViewerTextureList::sTexturePackets = 0;
@@ -692,12 +694,36 @@ static LLTrace::BlockTimerStatHandle FTM_IMAGE_FETCH("Fetch");
 static LLTrace::BlockTimerStatHandle FTM_IMAGE_CREATE("Create");
 static LLTrace::BlockTimerStatHandle FTM_IMAGE_STATS("Stats");
 static LLTrace::BlockTimerStatHandle FTM_IMAGE_MEDIA("Media");
+static void allynUpdateLoadGovernor()
+{
+	static LLCachedControl<F32> target_fps(gSavedSettings, "AllynLoadTargetFps", 30.f);
+	static LLCachedControl<F32> bg_scale(gSavedSettings, "AllynBackgroundLoadScale", 0.3f);
+	static LLCachedControl<S32> http_max(gSavedSettings, "AllynTextureHttpMax", 12);
+	static LLCachedControl<S32> raw_mb(gSavedSettings, "AllynRawMemoryMB", 512);
+	static F32 smooth_ms = 16.f;
+	static F32 scale = 1.f;
+	const F32 dt = llclamp(gFrameIntervalSeconds.value(), 0.001f, 0.25f);
+	smooth_ms += (dt * 1000.f - smooth_ms) * 0.1f;
+	const F32 target_ms = 1000.f / llmax(target_fps.get(), 5.f);
+	if (smooth_ms > target_ms * 1.25f)      scale -= scale * 1.2f * dt;
+	else if (smooth_ms < target_ms * 0.85f) scale += 0.25f * dt;
+	scale = llclamp(scale, 0.15f, 1.f);
+	const bool focused = gFocusMgr.getAppHasFocus();
+	AllynLoad::State& st = AllynLoad::state();
+	st.focused = focused;
+	st.scale = focused ? scale : llmin(scale, llclamp(bg_scale.get(), 0.1f, 1.f));
+	st.http_max = llmax(4, http_max.get());
+	st.raw_limit = (S64)llmax(32, raw_mb.get()) * 1024 * 1024;
+}
+
 void LLViewerTextureList::updateImages(F32 max_time)
 {
 	if(gTeleportDisplay && gAgent.getTeleportState() != LLAgent::TELEPORT_ARRIVING)
 	{
 		return;
 	}
+	allynUpdateLoadGovernor();
+	max_time *= llclamp(AllynLoad::scale(), 0.4f, 1.f);
 	S64 global_raw_memory;
 	{
 		global_raw_memory = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
@@ -861,21 +887,27 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
 	if (gNoRender || gGLManager.mIsDisabled) return 0.0f;
 	LL_RECORD_BLOCK_TIME(FTM_IMAGE_CREATE);
 	LLTimer create_timer;
+	const S64 byte_cap = (S64)(256.f * 1024.f + AllynLoad::scale() * 3.f * 1024.f * 1024.f);
+	S64 bytes = 0;
+	S32 created = 0;
 	image_list_t::iterator enditer = mCreateTextureList.begin();
 	for (image_list_t::iterator iter = mCreateTextureList.begin();
 		 iter != mCreateTextureList.end();)
 	{
 		image_list_t::iterator curiter = iter++;
-		enditer = iter;
 		LLViewerFetchedTexture *imagep = *curiter;
+		const S64 raw_bytes = imagep->allynRawBytes();
+		if (created > 0 && (bytes + raw_bytes > byte_cap || create_timer.getElapsedTimeF32() > max_time))
+		{
+			break;
+		}
+		enditer = iter;
 		if (!imagep->cancelStaleCreate())
 		{
 			imagep->createTexture();
 		}
-		if (create_timer.getElapsedTimeF32() > max_time)
-		{
-			break;
-		}
+		bytes += raw_bytes;
+		++created;
 	}
 	mCreateTextureList.erase(mCreateTextureList.begin(), enditer);
 	return create_timer.getElapsedTimeF32();
@@ -953,10 +985,11 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
 	static const F32 MIN_PRIORITY_THRESHOLD = gSavedSettings.getF32("TextureFetchUpdatePriorityThreshold");
 	static const bool SKIP_LOW_PRIO = gSavedSettings.getBOOL("TextureFetchUpdateSkipLowPriority");
 	size_t max_priority_count = llmin((S32) (MAX_HIGH_PRIO_COUNT*MAX_HIGH_PRIO_COUNT*gFrameIntervalSeconds)+1, MAX_HIGH_PRIO_COUNT);
-	max_priority_count = llmin(max_priority_count, mImageList.size());
+	const F32 allyn_scale = AllynLoad::scale();
+	max_priority_count = llmin(llmax((size_t)8, (size_t)(max_priority_count * allyn_scale)), mImageList.size());
 	size_t total_update_count = mUUIDMap.size();
 	size_t max_update_count = llmin((S32) (MAX_UPDATE_COUNT*MAX_UPDATE_COUNT*gFrameIntervalSeconds)+1, MAX_UPDATE_COUNT);
-	max_update_count = llmin(max_update_count, total_update_count);
+	max_update_count = llmin(llmax((size_t)16, (size_t)(max_update_count * allyn_scale)), total_update_count);
 	typedef std::vector<LLViewerFetchedTexture*> entries_list_t;
 	entries_list_t entries;
 	size_t update_counter = max_priority_count;
@@ -988,7 +1021,7 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
 		}
 	}
 	S32 fetch_count = 0;
-	size_t min_update_count = llmin(MIN_UPDATE_COUNT,(S32)(entries.size()-max_priority_count));
+	size_t min_update_count = llmin(llmax(8, (S32)(MIN_UPDATE_COUNT * allyn_scale)), (S32)(entries.size() - max_priority_count));
 	S32 min_count = max_priority_count + min_update_count;
 	for (entries_list_t::iterator iter3 = entries.begin();
 		 iter3 != entries.end(); )

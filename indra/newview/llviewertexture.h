@@ -301,6 +301,7 @@ public:
 	BOOL isForSculptOnly() const;
 	void        checkCachedRawSculptImage() ;
 	LLImageRaw* getRawImage()const { return mRawImage ;}
+	S64         allynRawBytes() const;
 	S32         getRawImageLevel() const {return mRawDiscardLevel;}
 	LLImageRaw* getCachedRawImage() const { return mCachedRawImage ;}
 	S32         getCachedRawImageLevel() const {return mCachedRawDiscardLevel;}
