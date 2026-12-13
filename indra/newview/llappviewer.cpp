@@ -1088,8 +1088,8 @@ bool LLAppViewer::mainLoop()
 						if (elapsed_ms < milliseconds_to_sleep)
 						{
 							ms_sleep((U32)(milliseconds_to_sleep - elapsed_ms));
-							LLAppViewer::getTextureCache()->pause();
-							LLAppViewer::getImageDecodeThread()->pause();
+							// Texture cache and decode threads continue running in background
+							// to keep texture loading, JPEG2000 decoding, and GPU uploads active
 						}
 					}
 				}
