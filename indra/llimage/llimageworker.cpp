@@ -34,6 +34,8 @@ LLImageDecodeThread::DecodeWorker::DecodeWorker(LLImageDecodeThread* owner, cons
 	  mOwner(owner)
 {
 	start();
+	// Decode workers run at BELOW_NORMAL to avoid competing with main/render threads
+	setThreadPriority(THREAD_PRIORITY_BELOW_NORMAL);
 }
 void LLImageDecodeThread::DecodeWorker::run()
 {

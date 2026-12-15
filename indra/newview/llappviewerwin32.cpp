@@ -57,17 +57,122 @@
 #include "llcommandlineparser.h"
 #include "lltrans.h"
 const std::string LLAppViewerWin32::sWindowClass = "Second Life";
+
+// Step 0: 8-slot instance registry using named mutexes
+// Slots: Local\AllynViewerMemSlot_v1_0 through _7
+// Each instance claims one slot at startup; kernel auto-releases on process death.
+static int gMyMemSlot = -2; // -2 = uninitialized, -1 = no slot available, 0..7 = slot index
+
+// Forward declarations
+static bool init_memory_slots();
+static void cleanup_memory_slots();
+static int count_occupied_slots();
+
 bool create_app_mutex()
 {
+	// Legacy single-mutex check for backward compatibility with second-instance detection
+	// (gDebugInfo["FoundOtherInstanceAtStartup"] still used by some code paths)
 	bool result = true;
 	LPCWSTR unique_mutex_name = L"SecondLifeAppMutex";
-	HANDLE hMutex;
-	hMutex = CreateMutex(nullptr, TRUE, unique_mutex_name);
-	if(GetLastError() == ERROR_ALREADY_EXISTS)
+	HANDLE hMutex = CreateMutex(nullptr, TRUE, unique_mutex_name);
+	if (GetLastError() == ERROR_ALREADY_EXISTS)
 	{
 		result = false;
 	}
+	if (hMutex)
+	{
+		CloseHandle(hMutex);
+	}
 	return result;
+}
+
+// Initialize the 8-slot memory registry.
+// Returns true if this instance claimed a slot (0..7), false if all slots occupied (9th+ instance).
+static bool init_memory_slots()
+{
+	gMyMemSlot = -1; // default: no slot available
+	for (int i = 0; i < 8; ++i)
+	{
+		wchar_t name[64];
+		swprintf_s(name, 64, L"Local\\AllynViewerMemSlot_v1_%d", i);
+		HANDLE h = CreateMutexW(nullptr, FALSE, name); // bInitialOwner = FALSE
+		DWORD err = GetLastError();
+		if (h && err == ERROR_SUCCESS)
+		{
+			// We created the mutex -> slot is ours
+			LLMemory::sMemSlotHandles[i] = h;
+			gMyMemSlot = i;
+			LLMemory::sMyInstanceSlot.store(i, std::memory_order_relaxed);
+			LL_INFOS() << "[MemSlot] Claimed slot " << i << " (" << name << ")" << LL_ENDL;
+			break;
+		}
+		else if (h && err == ERROR_ALREADY_EXISTS)
+		{
+			// Slot occupied by another instance
+			CloseHandle(h);
+			LL_INFOS() << "[MemSlot] Slot " << i << " occupied" << LL_ENDL;
+			continue;
+		}
+		else if (err == ERROR_ACCESS_DENIED)
+		{
+			// Treat as occupied (different user / integrity level)
+			if (h) CloseHandle(h);
+			LL_WARNS() << "[MemSlot] Slot " << i << " access denied, treating as occupied" << LL_ENDL;
+			continue;
+		}
+		else
+		{
+			// Other failure (out of handles, etc.) - treat as occupied to be safe
+			if (h) CloseHandle(h);
+			LL_WARNS() << "[MemSlot] Slot " << i << " creation failed (err=" << err << "), treating as occupied" << LL_ENDL;
+			continue;
+		}
+	}
+
+	// Count occupied slots for fair-share calculation
+	int occupied = count_occupied_slots();
+	LLMemory::sActiveInstanceCount.store(occupied, std::memory_order_relaxed);
+
+	if (gMyMemSlot < 0)
+	{
+		LL_WARNS() << "[MemSlot] All 8 slots occupied - running as 9th+ instance (observational mode)" << LL_ENDL;
+	}
+	return gMyMemSlot >= 0;
+}
+
+// Count how many slots are currently occupied by opening each mutex with SYNCHRONIZE access
+static int count_occupied_slots()
+{
+	int count = 0;
+	for (int i = 0; i < 8; ++i)
+	{
+		wchar_t name[64];
+		swprintf_s(name, 64, L"Local\\AllynViewerMemSlot_v1_%d", i);
+		HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, name);
+		if (h)
+		{
+			++count;
+			CloseHandle(h);
+		}
+	}
+	return count;
+}
+
+// Cleanup: close our mutex handle (kernel auto-releases on process exit anyway)
+static void cleanup_memory_slots()
+{
+	if (gMyMemSlot >= 0)
+	{
+		void* h = LLMemory::sMemSlotHandles[gMyMemSlot];
+		if (h)
+		{
+			CloseHandle(h);
+			LLMemory::sMemSlotHandles[gMyMemSlot] = nullptr;
+			LL_INFOS() << "[MemSlot] Released slot " << gMyMemSlot << LL_ENDL;
+		}
+	}
+	LLMemory::sMyInstanceSlot.store(-2, std::memory_order_relaxed);
+	LLMemory::sActiveInstanceCount.store(0, std::memory_order_relaxed);
 }
 #ifdef USE_NVAPI
 #define NVAPI_APPNAME L"Second Life"
@@ -170,6 +275,8 @@ int APIENTRY WINMAIN(HINSTANCE hInstance,
 #if !defined(USE_CRASHPAD)
 	viewer_app_ptr->setErrorHandler(LLAppViewer::handleViewerCrash);
 #endif
+	// Step 0: Initialize 8-slot memory registry (before legacy mutex check)
+	init_memory_slots();
 	bool found_other_instance = !create_app_mutex();
 	gDebugInfo["FoundOtherInstanceAtStartup"] = LLSD::Boolean(found_other_instance);
 	bool ok = viewer_app_ptr->init();
@@ -229,6 +336,8 @@ int APIENTRY WINMAIN(HINSTANCE hInstance,
 #endif
 	gGLActive = TRUE;
 	viewer_app_ptr->cleanup();
+	// Step 0: Cleanup memory slot registry
+	cleanup_memory_slots();
 #if WINDOWS_CRT_MEM_CHECKS
     LL_INFOS() << "CRT Checking memory:" << LL_ENDL;
 	if (!_CrtCheckMemory())

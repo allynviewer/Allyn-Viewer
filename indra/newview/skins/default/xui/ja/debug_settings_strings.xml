@@ -288,7 +288,7 @@
 	<string name="AvatarRotateThresholdFast">高速で移動したときにアバターがカメラと同じ方向を向くときのアバターの向きとカメラの向きの間の角度 (度)</string>
 	<string name="AvatarRotateThresholdSlow">ゆっくりと移動したときにアバターがカメラと同じ方向を向くときのアバターの向きとカメラの向きの間の角度 (度)</string>
 	<string name="BackgroundChatColor">チャットバブルの背景の色</string>
-	<string name="BackgroundYieldTime">ビューアが前面ウィンドウでないときのフレーム時間の上限（ミリ秒）。画面に出ている背面ウィンドウは最大 16。0 で制限なし。</string>
+	<string name="BackgroundYieldTime">バックグラウンド時のビューアの目標フレーム時間（ミリ秒）。表示されていてフォーカスのないウィンドウはこの値を使用し、最小化または非表示のウィンドウは少なくとも 100 を使用します。0 でバックグラウンド制限を無効にします。</string>
 	<string name="BasicHelpRect">ヘルプウィンドウの四角形</string>
 	<string name="BeaconsKeepVisible">ビーコン フローターが閉じているときに BeaconsVisible をオフにしないでください</string>
 	<string name="BeaconsVisible">ビーコンの表示/ハイライト表示</string>

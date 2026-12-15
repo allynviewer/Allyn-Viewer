@@ -42,7 +42,10 @@ set "ADDRSIZE=64"
 set "BUILD_DIR=build-vc-%ADDRSIZE%"
 REM Release = official build (O2 + LTO). RelWithDebInfo on Windows uses /Od (no optimization).
 set "CONFIG=Release"
-set "CMAKE_BASE_FLAGS=-DUSE_OPENAL:BOOL=ON -DUSE_NVAPI=ON -DUSE_LTO=ON -DDISABLE_FATAL_WARNINGS=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.10"
+REM Default NVAPI to OFF to avoid driver crashes on old Kepler GPUs (GT 600/700 series).
+REM Override with VIEWER_USE_NVAPI=ON if you have a supported driver.
+if not defined VIEWER_USE_NVAPI set "VIEWER_USE_NVAPI=OFF"
+set "CMAKE_BASE_FLAGS=-DUSE_OPENAL:BOOL=ON -DUSE_NVAPI=%VIEWER_USE_NVAPI% -DUSE_LTO=ON -DDISABLE_FATAL_WARNINGS=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.10"
 set "CMAKE_EXTRA_FLAGS=%CMAKE_BASE_FLAGS%"
 set "SLN=%BUILD_DIR%\Allyn.sln"
 set "SLNX=%BUILD_DIR%\Allyn.slnx"

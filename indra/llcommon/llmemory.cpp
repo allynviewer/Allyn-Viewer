@@ -38,6 +38,7 @@
 #include "llmemory.h"
 #include "llsys.h"
 #include "llframetimer.h"
+#include <atomic>
 char* LLMemory::reserveMem = 0;
 U32Kilobytes LLMemory::sAvailPhysicalMemInKB(U32_MAX);
 U32Kilobytes LLMemory::sMaxPhysicalMemInKB(0);
@@ -45,6 +46,22 @@ U32Kilobytes LLMemory::sAllocatedMemInKB(0);
 U32Kilobytes LLMemory::sAllocatedPageSizeInKB(0);
 U32Kilobytes LLMemory::sMaxHeapSizeInKB(U32_MAX);
 BOOL LLMemory::sEnableMemoryFailurePrevention = FALSE;
+
+// Step 0: Commit pressure atomics
+std::atomic<U64> LLMemory::sSystemCommitLimit(0);
+std::atomic<U64> LLMemory::sSystemCommitTotal(0);
+std::atomic<U64> LLMemory::sSystemCommitPeak(0);
+std::atomic<U64> LLMemory::sProcessHeadroom(0);
+std::atomic<U64> LLMemory::sSelfCommitPrivate(0);
+std::atomic<U64> LLMemory::sSelfCommitPagefile(0);
+std::atomic<U64> LLMemory::sSelfWorkingSet(0);
+std::atomic<U32> LLMemory::sPageSizeKB(0);
+std::atomic<bool> LLMemory::sCommitSampleValid(false);
+
+// Step 0: Instance slot registry
+std::atomic<int> LLMemory::sMyInstanceSlot(-1);
+std::atomic<int> LLMemory::sActiveInstanceCount(0);
+void* LLMemory::sMemSlotHandles[8] = {nullptr};
 #if __DEBUG_PRIVATE_MEM__
 LLPrivateMemoryPoolManager::mem_allocation_info_t LLPrivateMemoryPoolManager::sMemAllocationTracker;
 #endif
@@ -114,6 +131,139 @@ void LLMemory::updateMemoryInfo()
 	sMaxPhysicalMemInKB = U64Bytes(U32_MAX);
 	sAvailPhysicalMemInKB = U64Bytes(U32_MAX);
 #endif
+}
+
+// Step 0: Combined commit pressure sampling (observational only)
+void LLMemory::updateCommitPressure()
+{
+#if LL_WINDOWS
+	// 1) System-wide commit from GetPerformanceInfo
+	PERFORMANCE_INFORMATION perf;
+	perf.cb = sizeof(perf);
+	if (GetPerformanceInfo(&perf, sizeof(perf)))
+	{
+		U64 page_size = perf.PageSize; // bytes
+		sPageSizeKB.store(static_cast<U32>(page_size / 1024), std::memory_order_relaxed);
+		sSystemCommitLimit.store(perf.CommitLimit * page_size, std::memory_order_relaxed);
+		sSystemCommitTotal.store(perf.CommitTotal * page_size, std::memory_order_relaxed);
+		sSystemCommitPeak.store(perf.CommitPeak * page_size, std::memory_order_relaxed);
+	}
+	else
+	{
+		LL_WARNS_ONCE() << "GetPerformanceInfo failed" << LL_ENDL;
+	}
+
+	// 2) Per-process headroom from GlobalMemoryStatusEx
+	MEMORYSTATUSEX memstat;
+	memstat.dwLength = sizeof(memstat);
+	if (GlobalMemoryStatusEx(&memstat))
+	{
+		sProcessHeadroom.store(memstat.ullAvailPageFile, std::memory_order_relaxed);
+	}
+	else
+	{
+		LL_WARNS_ONCE() << "GlobalMemoryStatusEx failed in updateCommitPressure" << LL_ENDL;
+	}
+
+	// 3) Self commit from GetProcessMemoryInfo
+	PROCESS_MEMORY_COUNTERS_EX pmem;
+	pmem.cb = sizeof(pmem);
+	if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmem, sizeof(pmem)))
+	{
+		sSelfCommitPrivate.store(pmem.PrivateUsage, std::memory_order_relaxed);
+		sSelfCommitPagefile.store(pmem.PagefileUsage, std::memory_order_relaxed);
+		sSelfWorkingSet.store(pmem.WorkingSetSize, std::memory_order_relaxed);
+	}
+	else
+	{
+		LL_WARNS_ONCE() << "GetProcessMemoryInfo failed in updateCommitPressure" << LL_ENDL;
+	}
+
+	sCommitSampleValid.store(true, std::memory_order_relaxed);
+#else
+	// Non-Windows: mark as valid with zero values (no commit pressure tracking)
+	sCommitSampleValid.store(false, std::memory_order_relaxed);
+#endif
+}
+
+// Lock-free accessors
+U64 LLMemory::getSystemCommitLimit() noexcept
+{
+	return sSystemCommitLimit.load(std::memory_order_relaxed);
+}
+
+U64 LLMemory::getSystemCommitTotal() noexcept
+{
+	return sSystemCommitTotal.load(std::memory_order_relaxed);
+}
+
+U64 LLMemory::getSystemCommitPeak() noexcept
+{
+	return sSystemCommitPeak.load(std::memory_order_relaxed);
+}
+
+U64 LLMemory::getProcessHeadroom() noexcept
+{
+	return sProcessHeadroom.load(std::memory_order_relaxed);
+}
+
+U64 LLMemory::getSelfCommitPrivate() noexcept
+{
+	return sSelfCommitPrivate.load(std::memory_order_relaxed);
+}
+
+U64 LLMemory::getSelfCommitPagefile() noexcept
+{
+	return sSelfCommitPagefile.load(std::memory_order_relaxed);
+}
+
+U64 LLMemory::getSelfWorkingSet() noexcept
+{
+	return sSelfWorkingSet.load(std::memory_order_relaxed);
+}
+
+U32 LLMemory::getPageSizeKB() noexcept
+{
+	return sPageSizeKB.load(std::memory_order_relaxed);
+}
+
+bool LLMemory::hasValidCommitSample() noexcept
+{
+	return sCommitSampleValid.load(std::memory_order_relaxed);
+}
+
+const LLMemory::CommitPressureSample& LLMemory::getLatestCommitSample() noexcept
+{
+	// Note: This returns a temporary constructed from atomics.
+	// For observational logging, callers should use individual getters.
+	// This function exists for API completeness; prefer individual getters.
+	static thread_local CommitPressureSample sample;
+	sample.system_commit_limit = sSystemCommitLimit.load(std::memory_order_relaxed);
+	sample.system_commit_total = sSystemCommitTotal.load(std::memory_order_relaxed);
+	sample.system_commit_peak = sSystemCommitPeak.load(std::memory_order_relaxed);
+	sample.process_headroom = sProcessHeadroom.load(std::memory_order_relaxed);
+	sample.self_commit_private = sSelfCommitPrivate.load(std::memory_order_relaxed);
+	sample.self_commit_pagefile = sSelfCommitPagefile.load(std::memory_order_relaxed);
+	sample.self_working_set = sSelfWorkingSet.load(std::memory_order_relaxed);
+	sample.page_size_kb = sPageSizeKB.load(std::memory_order_relaxed);
+	sample.valid = sCommitSampleValid.load(std::memory_order_relaxed);
+	return sample;
+}
+
+// Step 0: Instance slot registry accessors
+int LLMemory::getInstanceSlot() noexcept
+{
+	return sMyInstanceSlot.load(std::memory_order_relaxed);
+}
+
+int LLMemory::getActiveInstanceCount() noexcept
+{
+	return sActiveInstanceCount.load(std::memory_order_relaxed);
+}
+
+bool LLMemory::hasInstanceSlot() noexcept
+{
+	return sMyInstanceSlot.load(std::memory_order_relaxed) >= 0;
 }
 void* LLMemory::tryToAlloc(void* address, U32 size)
 {

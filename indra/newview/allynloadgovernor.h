@@ -38,11 +38,17 @@ namespace AllynLoad
 		std::atomic<S32> http_max;
 		std::atomic<S64> raw_limit;
 		std::atomic<bool> focused;
-		State() : scale(1.f), http_max(12), raw_limit((S64)512 * 1024 * 1024), focused(true) {}
+		std::atomic<F32> work_ms;      // frame work time (excludes sleep)
+		std::atomic<F32> grace_until;  // frame time until which grace period applies
+		State() : scale(1.f), http_max(12), raw_limit((S64)512 * 1024 * 1024), focused(true), work_ms(16.f), grace_until(0.f) {}
 	};
 	inline State& state() { static State s; return s; }
 	inline F32 scale() { return state().scale.load(std::memory_order_relaxed); }
 	inline bool focused() { return state().focused.load(std::memory_order_relaxed); }
+	inline F32 work_ms() { return state().work_ms.load(std::memory_order_relaxed); }
+	inline F32 grace_until() { return state().grace_until.load(std::memory_order_relaxed); }
+	inline void set_work_ms(F32 v) { state().work_ms.store(v, std::memory_order_relaxed); }
+	inline void set_grace_until(F32 v) { state().grace_until.store(v, std::memory_order_relaxed); }
 	// Decode concurrency. Never let a focused viewer drop below 2 slots, otherwise
 	// refines (the passes that make an already visible texture sharp) queue up
 	// behind every first-show and the screen stays blurry for minutes.

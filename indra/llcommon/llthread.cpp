@@ -124,6 +124,23 @@ void LLThread::start()
 		ll_apr_warn_status(status);
 	}
 }
+
+void LLThread::setThreadPriority(int priority)
+{
+#if LL_WINDOWS
+	if (mAPRThreadp)
+	{
+		apr_os_thread_t* os_thread = NULL;
+		apr_status_t status = apr_os_thread_get(&os_thread, mAPRThreadp);
+		if (status == APR_SUCCESS && os_thread)
+		{
+			HANDLE hThread = (HANDLE)os_thread;
+			SetThreadPriority(hThread, priority);
+		}
+	}
+#endif
+}
+
 void LLThread::pause()
 {
 	if (!mPaused)

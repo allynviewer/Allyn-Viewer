@@ -288,7 +288,7 @@
 	<string name="AvatarRotateThresholdFast">Winkel zwischen der Blickrichtung des Avatars und der Blickrichtung der Kamera, bei der sich der Avatar bei schneller Bewegung in die gleiche Richtung wie die Kamera dreht (Grad).</string>
 	<string name="AvatarRotateThresholdSlow">Winkel zwischen der Blickrichtung des Avatars und der Blickrichtung der Kamera, bei der sich der Avatar bei langsamer Bewegung in die gleiche Richtung wie die Kamera dreht (Grad).</string>
 	<string name="BackgroundChatColor">Farbe des Hintergrunds der Chat-Blase</string>
-	<string name="BackgroundYieldTime">Bildzeitbudget, wenn der Viewer nicht das Vordergrundfenster ist (Millisekunden). Ein sichtbares Hintergrundfenster nutzt höchstens 16. 0 hebt das Limit auf.</string>
+	<string name="BackgroundYieldTime">Ziel-Bildzeit für den Viewer im Hintergrund (Millisekunden). Ein sichtbares, aber nicht fokussiertes Fenster verwendet diesen Wert; ein minimiertes oder ausgeblendetes Fenster verwendet mindestens 100. 0 deaktiviert die Hintergrunddrosselung.</string>
 	<string name="BasicHelpRect">Rechteck für Hilfefenster</string>
 	<string name="BeaconsKeepVisible">Schalten Sie BeaconsVisible nicht aus, wenn der Beacons-Floater geschlossen ist</string>
 	<string name="BeaconsVisible">Beacons/Hervorhebungen anzeigen</string>

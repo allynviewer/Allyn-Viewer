@@ -95,6 +95,8 @@ public:
 	void start(void);
 	void setQuitting();
 	static LLThreadLocalData& tldata(void) { return LLThreadLocalData::tldata(); }
+	// Set thread priority (Windows only)
+	void setThreadPriority(int priority);
 private:
 	bool				mPaused;
 	static void *APR_THREAD_FUNC staticRun(apr_thread_t *apr_threadp, void *datap);

@@ -75,6 +75,9 @@ set(DISABLE_FATAL_WARNINGS TRUE CACHE BOOL "Set this to FALSE to enable fatal wa
 
 # Proprietary Library Features
 option(USE_NVAPI "Use nvapi driver interface library" OFF)
+if (DEFINED ENV{VIEWER_USE_NVAPI})
+  set(USE_NVAPI $ENV{VIEWER_USE_NVAPI})
+endif()
 
 
 if(LIBS_CLOSED_DIR)

@@ -288,7 +288,7 @@
 	<string name="AvatarRotateThresholdFast">Angolo tra il fronte dell'avatar e quello della fotocamera in cui l'avatar si gira per guardare nella stessa direzione della fotocamera, quando si muove velocemente (gradi)</string>
 	<string name="AvatarRotateThresholdSlow">Angolo tra il fronte dell'avatar e quello della fotocamera in cui l'avatar si gira per guardare nella stessa direzione della fotocamera, quando si muove lentamente (gradi)</string>
 	<string name="BackgroundChatColor">Colore dello sfondo della bolla di chat</string>
-	<string name="BackgroundYieldTime">Budget di tempo del fotogramma quando il viewer non è la finestra in primo piano (millisecondi). Una finestra visibile in background usa al massimo 16. 0 toglie il limite.</string>
+	<string name="BackgroundYieldTime">Tempo del fotogramma target per il viewer in background (millisecondi). Una finestra visibile ma non a fuoco usa questo valore; una finestra ridotta a icona o nascosta usa almeno 100. 0 disattiva la limitazione in background.</string>
 	<string name="BasicHelpRect">Rettangolo per la finestra della guida</string>
 	<string name="BeaconsKeepVisible">Non disattivare BeaconsVisible quando il floater dei beacon è chiuso</string>
 	<string name="BeaconsVisible">Mostra beacon/evidenziazione</string>

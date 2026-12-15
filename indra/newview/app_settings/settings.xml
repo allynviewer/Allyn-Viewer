@@ -3338,13 +3338,13 @@ This should be as low as possible, but too low may break functionality</string>
     <key>BackgroundYieldTime</key>
     <map>
       <key>Comment</key>
-      <string>Frame time budget when the viewer is not the foreground window (milliseconds). An on-screen background window uses at most 16. Set to 0 to remove the limit.</string>
+      <string>Target frame time for a background viewer (milliseconds). A visible but unfocused window uses this value; a minimized or hidden window uses at least 100. Set to 0 to disable background throttling.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>S32</string>
       <key>Value</key>
-      <integer>0</integer>
+      <integer>40</integer>
     </map>
     <key>FloaterBlacklistRect</key>
     <map>
@@ -13283,13 +13283,24 @@ This should be as low as possible, but too low may break functionality</string>
     <key>AllynBackgroundLoadScale</key>
     <map>
       <key>Comment</key>
-      <string>Maximum fraction of the texture load scale used while the viewer does not have focus (0.1 - 1.0)</string>
+      <string>Maximum fraction of the texture load scale used while the viewer does not have focus (0.1 - 1.0). The background frame pacer already limits CPU; lower this only if background texture loading must yield further.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>F32</string>
       <key>Value</key>
-      <real>0.3</real>
+      <real>1.0</real>
+    </map>
+    <key>AllynBackgroundMinScale</key>
+    <map>
+      <key>Comment</key>
+      <string>Lowest value accepted for AllynBackgroundLoadScale (0.1 - 1.0)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>F32</string>
+      <key>Value</key>
+      <real>0.1</real>
     </map>
     <key>AllynTextureHttpMax</key>
     <map>
@@ -13322,18 +13333,7 @@ This should be as low as possible, but too low may break functionality</string>
       <key>Type</key>
       <string>Boolean</string>
       <key>Value</key>
-      <integer>1</integer>
-    </map>
-    <key>AllynBackgroundVisibleMs</key>
-    <map>
-      <key>Comment</key>
-      <string>Main loop sleep in milliseconds for a visible but unfocused viewer (1 - 250)</string>
-      <key>Persist</key>
-      <integer>1</integer>
-      <key>Type</key>
-      <string>S32</string>
-      <key>Value</key>
-      <integer>50</integer>
+      <integer>0</integer>
     </map>
     <key>RenderAvatarCloth</key>
     <map>

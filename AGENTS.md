@@ -6,7 +6,7 @@ Agent-oriented notes for the **current** Windows 64-bit tree. Contributor-facing
 
 - Platform: Windows 64-bit only (`build-vc-64`)
 - Toolchain: Visual Studio 2022 (CI, `AUTOBUILD_VSVER=170`) or Visual Studio 2026 (`180`), MSVC, **Release**
-- Official flags: `-DUSE_OPENAL:BOOL=ON -DUSE_NVAPI=ON -DUSE_LTO=ON`
+- Official flags: `-DUSE_OPENAL:BOOL=ON -DUSE_NVAPI=OFF -DUSE_LTO=ON` (NVAPI defaults OFF to avoid driver crashes on Kepler GPUs; CI can override with `VIEWER_USE_NVAPI=ON`)
 - Do **not** use `RelWithDebInfo` on Windows — it builds with `/Od` (no optimization). Use `Release`.
 - Python deps: `pip install -r requirements.txt` (`autobuild>=3.10.0`, `llsd>=1.2.0`)
 - Commands (repo root):

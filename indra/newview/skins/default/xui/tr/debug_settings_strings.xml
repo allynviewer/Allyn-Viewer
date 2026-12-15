@@ -288,7 +288,7 @@
 	<string name="AvatarRotateThresholdFast">Avatara bakma ve kameraya bakma arasındaki, hızlı hareket ederken avatarın kamerayla aynı yöne döndüğü açı (derece)</string>
 	<string name="AvatarRotateThresholdSlow">Yavaş hareket ederken avatarın kamerayla aynı yöne döndüğü, avatara dönük ve kameraya dönük arasındaki açı (derece)</string>
 	<string name="BackgroundChatColor">Sohbet balonu arkaplanının rengi</string>
-	<string name="BackgroundYieldTime">Görüntüleyici ön planda değilken kare süresi bütçesi (milisaniye). Ekranda görünen arka plan penceresi en fazla 16 kullanır. 0 sınırı kaldırır.</string>
+	<string name="BackgroundYieldTime">Arka plandaki görüntüleyici için hedef kare süresi (milisaniye). Görünür ancak odaklanmamış bir pencere bu değeri kullanır; simge durumuna küçültülmüş veya gizli bir pencere en az 100 kullanır. 0 arka plan sınırlamasını devre dışı bırakır.</string>
 	<string name="BasicHelpRect">Yardım penceresi için dikdörtgen</string>
 	<string name="BeaconsKeepVisible">İşaret şamandırası kapalıyken BeaconsVisible'ı kapatmayın</string>
 	<string name="BeaconsVisible">İşaretleri / vurgulamayı göster</string>

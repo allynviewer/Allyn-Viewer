@@ -291,6 +291,41 @@ public:
 	static U32Kilobytes getAvailableMemKB() ;
 	static U32Kilobytes getMaxMemKB() ;
 	static U32Kilobytes getAllocatedMemKB() ;
+
+	// Step 0: Combined commit pressure sampling (observational only)
+	struct CommitPressureSample
+	{
+		U64 system_commit_limit;      // CommitLimit * PageSize (bytes)
+		U64 system_commit_total;      // CommitTotal * PageSize (bytes)
+		U64 system_commit_peak;       // CommitPeak * PageSize (bytes)
+		U64 process_headroom;         // ullAvailPageFile (bytes)
+		U64 self_commit_private;      // PrivateUsage (bytes)
+		U64 self_commit_pagefile;     // PagefileUsage (bytes)
+		U64 self_working_set;         // WorkingSetSize (bytes)
+		U32 page_size_kb;             // PageSize / 1024
+		bool valid;
+	};
+
+	// Sample commit pressure (1 Hz, call from main thread)
+	static void updateCommitPressure();
+
+	// Lock-free accessors for the latest sample
+	static U64 getSystemCommitLimit() noexcept;
+	static U64 getSystemCommitTotal() noexcept;
+	static U64 getSystemCommitPeak() noexcept;
+	static U64 getProcessHeadroom() noexcept;
+	static U64 getSelfCommitPrivate() noexcept;
+	static U64 getSelfCommitPagefile() noexcept;
+	static U64 getSelfWorkingSet() noexcept;
+	static U32 getPageSizeKB() noexcept;
+	static bool hasValidCommitSample() noexcept;
+	static const CommitPressureSample& getLatestCommitSample() noexcept;
+
+	// Instance slot registry (8 named mutexes)
+	static int getInstanceSlot() noexcept;         // 0..7 or -1 if no slot
+	static int getActiveInstanceCount() noexcept;  // number of occupied slots
+	static bool hasInstanceSlot() noexcept;        // true if this instance has a slot
+
 private:
 	static char* reserveMem;
 	static U32Kilobytes sAvailPhysicalMemInKB ;
@@ -299,6 +334,23 @@ private:
 	static U32Kilobytes sAllocatedPageSizeInKB ;
 	static U32Kilobytes sMaxHeapSizeInKB;
 	static BOOL sEnableMemoryFailurePrevention;
+
+public:
+	// Step 0: Commit pressure atomics (public for cross-module access)
+	static std::atomic<U64> sSystemCommitLimit;
+	static std::atomic<U64> sSystemCommitTotal;
+	static std::atomic<U64> sSystemCommitPeak;
+	static std::atomic<U64> sProcessHeadroom;
+	static std::atomic<U64> sSelfCommitPrivate;
+	static std::atomic<U64> sSelfCommitPagefile;
+	static std::atomic<U64> sSelfWorkingSet;
+	static std::atomic<U32> sPageSizeKB;
+	static std::atomic<bool> sCommitSampleValid;
+
+	// Step 0: Instance slot registry (public for cross-module access)
+	static std::atomic<int> sMyInstanceSlot;      // -1 = not initialized, -2 = no slot available
+	static std::atomic<int> sActiveInstanceCount;
+	static void* sMemSlotHandles[8];              // mutex handles for cleanup
 };
 #if MEM_TRACK_MEM
 class LLMutex ;

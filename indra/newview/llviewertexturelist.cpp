@@ -66,6 +66,7 @@
 #include "llprogressview.h"
 #include "llflexibleobject.h"
 #include "llfocusmgr.h"
+#include "llstartup.h"
 #include "allynloadgovernor.h"
 void (*LLViewerTextureList::sUUIDCallback)(void **, const LLUUID&) = NULL;
 U32Bits LLViewerTextureList::sTextureBits(0);
@@ -697,21 +698,63 @@ static LLTrace::BlockTimerStatHandle FTM_IMAGE_MEDIA("Media");
 static void allynUpdateLoadGovernor()
 {
 	static LLCachedControl<F32> target_fps(gSavedSettings, "AllynLoadTargetFps", 30.f);
-	static LLCachedControl<F32> bg_scale(gSavedSettings, "AllynBackgroundLoadScale", 0.3f);
+	static LLCachedControl<F32> bg_scale(gSavedSettings, "AllynBackgroundLoadScale", 1.0f);
 	static LLCachedControl<S32> http_max(gSavedSettings, "AllynTextureHttpMax", 12);
 	static LLCachedControl<S32> raw_mb(gSavedSettings, "AllynRawMemoryMB", 512);
+	static LLCachedControl<F32> bg_min_scale(gSavedSettings, "AllynBackgroundMinScale", 0.1f);
 	static F32 smooth_ms = 16.f;
 	static F32 scale = 1.f;
-	const F32 dt = llclamp(gFrameIntervalSeconds.value(), 0.001f, 0.25f);
-	smooth_ms += (dt * 1000.f - smooth_ms) * 0.1f;
+	
+	// Use work_ms (excludes sleep) for smoother control
+	const F32 work_ms = AllynLoad::work_ms();
+	smooth_ms += (work_ms - smooth_ms) * 0.1f;
+	
 	const F32 target_ms = 1000.f / llmax(target_fps.get(), 5.f);
-	if (smooth_ms > target_ms * 1.25f)      scale -= scale * 1.2f * dt;
-	else if (smooth_ms < target_ms * 0.85f) scale += 0.25f * dt;
+	if (smooth_ms > target_ms * 1.25f)      scale -= scale * 1.2f * (1.f/60.f);
+	else if (smooth_ms < target_ms * 0.85f) scale += 0.25f * (1.f/60.f);
 	scale = llclamp(scale, 0.15f, 1.f);
+	
 	const bool focused = gFocusMgr.getAppHasFocus();
+	const bool starting = LLStartUp::getStartupState() < STATE_STARTED;
+	
+	// Grace period: 60s after login start or region change
+	LLViewerRegion* region = gAgent.getRegion();
+	static U64 last_region_handle = 0;
+	static F32 grace_until = 0.f;
+	if (region && region->getHandle() != last_region_handle)
+	{
+		last_region_handle = region->getHandle();
+		grace_until = gFrameTimeSeconds + 60.f;
+	}
+	// When focus returns, drop any background adaptation immediately so the
+	// foreground viewer refines textures at full speed from the first frame.
+	static bool was_focused = true;
+	if (focused && !was_focused)
+	{
+		scale = 1.f;
+		grace_until = llmax(grace_until, (F32)gFrameTimeSeconds + 3.f);
+	}
+	was_focused = focused;
+	const bool grace = starting || (gFrameTimeSeconds < grace_until);
+	AllynLoad::set_grace_until(grace_until);
+	
 	AllynLoad::State& st = AllynLoad::state();
 	st.focused = focused;
-	st.scale = focused ? scale : llmin(scale, llclamp(bg_scale.get(), 0.1f, 1.f));
+	
+	if (grace)
+	{
+		// Full speed during login and region entry
+		st.scale = 1.f;
+	}
+	else if (focused)
+	{
+		st.scale = scale;
+	}
+	else
+	{
+		// Background: clamp to configured minimum
+		st.scale = llmin(scale, llclamp(bg_scale.get(), bg_min_scale.get(), 1.f));
+	}
 	st.http_max = llmax(4, http_max.get());
 	st.raw_limit = (S64)llmax(32, raw_mb.get()) * 1024 * 1024;
 }

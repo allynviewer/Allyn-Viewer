@@ -288,7 +288,7 @@
 	<string name="AvatarRotateThresholdFast">Ángulo entre el avatar que mira y la cámara en el que el avatar gira para mirar en la misma dirección que la cámara, cuando se mueve rápido (grados)</string>
 	<string name="AvatarRotateThresholdSlow">Ángulo entre el avatar que mira y la cámara en el que el avatar gira para mirar en la misma dirección que la cámara, cuando se mueve lentamente (grados)</string>
 	<string name="BackgroundChatColor">Color del fondo de la burbuja de chat</string>
-	<string name="BackgroundYieldTime">Presupuesto de tiempo de cuadro cuando el viewer no es la ventana de primer plano (milisegundos). Una ventana visible en segundo plano usa como máximo 16. Use 0 para quitar el límite.</string>
+	<string name="BackgroundYieldTime">Tiempo de cuadro objetivo para el viewer en segundo plano (milisegundos). Una ventana visible pero sin foco usa este valor; una ventana minimizada u oculta usa al menos 100. Use 0 para desactivar la limitación en segundo plano.</string>
 	<string name="BasicHelpRect">Rectángulo para ventana de ayuda</string>
 	<string name="BeaconsKeepVisible">No apagues BeaconsVisible cuando el flotador de balizas esté cerrado</string>
 	<string name="BeaconsVisible">Mostrar balizas/resaltado</string>

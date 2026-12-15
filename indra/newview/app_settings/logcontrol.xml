@@ -23,6 +23,7 @@
 							<string>AppCache</string>
 							<string>Window</string>
 							<string>RenderInit</string>
+							<string>MemPressure</string>
 						</array>
 				</map>
 				<map>

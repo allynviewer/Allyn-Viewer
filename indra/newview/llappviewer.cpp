@@ -35,6 +35,7 @@
 #include "llappviewer.h"
 #include "allynpresence.h"
 #include "allyncrashreport.h"
+#include "allynloadgovernor.h"
 #include "llwindebug.h"
 #include "hippogridmanager.h"
 #include "hippolimits.h"
@@ -884,6 +885,38 @@ void LLAppViewer::checkMemory()
 		return ;
 	}
 	mMemCheckTimer.reset() ;
+
+	LL_INFOS("AppInit") << "[MemPressure] checkMemory() fired, elapsed=" << mMemCheckTimer.getElapsedTimeF32() << LL_ENDL;
+
+	// Step 0: Combined commit pressure sampling (observational only)
+	LLMemory::updateCommitPressure();
+
+	// Log commit pressure sample for diagnostics
+	if (LLMemory::hasValidCommitSample())
+	{
+		U64 sys_limit = LLMemory::getSystemCommitLimit();
+		U64 sys_total = LLMemory::getSystemCommitTotal();
+		U64 proc_headroom = LLMemory::getProcessHeadroom();
+		U64 self_private = LLMemory::getSelfCommitPrivate();
+		U64 self_pagefile = LLMemory::getSelfCommitPagefile();
+		U64 self_ws = LLMemory::getSelfWorkingSet();
+		U32 page_kb = LLMemory::getPageSizeKB();
+		int my_slot = LLMemory::getInstanceSlot();
+		int active_count = LLMemory::getActiveInstanceCount();
+
+		LL_INFOS("AppInit") << "[MemPressure] Commit sample: sys_limit=" << (sys_limit >> 20) << "MB"
+			<< " sys_total=" << (sys_total >> 20) << "MB"
+			<< " sys_used=" << ((sys_limit > sys_total) ? ((sys_limit - sys_total) >> 20) : 0) << "MB free"
+			<< " proc_headroom=" << (proc_headroom >> 20) << "MB"
+			<< " self_private=" << (self_private >> 20) << "MB"
+			<< " self_pagefile=" << (self_pagefile >> 20) << "MB"
+			<< " self_ws=" << (self_ws >> 20) << "MB"
+			<< " page=" << page_kb << "KB"
+			<< " slot=" << my_slot
+			<< " active=" << active_count
+			<< LL_ENDL;
+	}
+
 	if (gGLManager.mDebugGPU)
 	{
 		LLMemory::updateMemoryInfo() ;
@@ -909,6 +942,62 @@ static LLTrace::BlockTimerStatHandle FTM_SERVICE_CALLBACK("Callback");
 static LLTrace::BlockTimerStatHandle FTM_AGENT_AUTOPILOT("Autopilot");
 static LLTrace::BlockTimerStatHandle FTM_AGENT_UPDATE("Update");
 static LLTrace::BlockTimerStatHandle FTM_STATEMACHINE("State Machine");
+#if LL_WINDOWS
+// Background pacing helpers. Read the real window state from Windows instead
+// of waiting for the main loop to dispatch WM_SETFOCUS/WM_SIZE, so a sleeping
+// background viewer resumes as soon as the user brings it back.
+static HWND allynMainWindowHandle()
+{
+	if (!gViewerWindow)
+	{
+		return NULL;
+	}
+	return (HWND)gViewerWindow->getPlatformWindow();
+}
+static bool allynViewerHidden()
+{
+	if (!gViewerWindow || gNoRender)
+	{
+		return true;
+	}
+	LLWindow* window = gViewerWindow->getWindow();
+	if (!window || !window->getVisible())
+	{
+		return true;
+	}
+	HWND hwnd = allynMainWindowHandle();
+	return hwnd ? IsIconic(hwnd) != FALSE : window->getMinimized();
+}
+static bool allynViewerForeground()
+{
+	HWND hwnd = allynMainWindowHandle();
+	if (!hwnd)
+	{
+		return gFocusMgr.getAppHasFocus();
+	}
+	HWND foreground = GetForegroundWindow();
+	if (!foreground)
+	{
+		return false;
+	}
+	// GA_ROOTOWNER also recognizes owned native dialogs (file pickers) as ours.
+	return GetAncestor(foreground, GA_ROOTOWNER) == hwnd;
+}
+#else
+static bool allynViewerHidden()
+{
+	if (!gViewerWindow || gNoRender)
+	{
+		return true;
+	}
+	LLWindow* window = gViewerWindow->getWindow();
+	return !window || !window->getVisible() || window->getMinimized();
+}
+static bool allynViewerForeground()
+{
+	return gFocusMgr.getAppHasFocus();
+}
+#endif
 bool LLAppViewer::mainLoop()
 {
 	mMainloopTimeout = new LLWatchdogTimeout();
@@ -940,15 +1029,22 @@ bool LLAppViewer::mainLoop()
 			checkMemory() ;
 #if LL_WINDOWS
 			{
-				static LLCachedControl<bool> focus_priority(gSavedSettings, "AllynFocusPriority", true);
+				static LLCachedControl<bool> focus_priority(gSavedSettings, "AllynFocusPriority", false);
 				static bool prio_set = false;
 				static bool prio_focus = true;
 				const bool has_focus = gFocusMgr.getAppHasFocus();
-				if (focus_priority && (!prio_set || has_focus != prio_focus))
+				const bool starting = LLStartUp::getStartupState() < STATE_STARTED;
+				if (focus_priority && !starting && (!prio_set || has_focus != prio_focus))
 				{
 					prio_set = true;
 					prio_focus = has_focus;
 					SetPriorityClass(GetCurrentProcess(), has_focus ? NORMAL_PRIORITY_CLASS : BELOW_NORMAL_PRIORITY_CLASS);
+				}
+				else if (!focus_priority && prio_set)
+				{
+					// Reset if setting was disabled
+					prio_set = false;
+					SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
 				}
 			}
 #endif
@@ -1058,6 +1154,11 @@ bool LLAppViewer::mainLoop()
 			pauseMainloopTimeout();
 			{
 				LL_RECORD_BLOCK_TIME(FTM_SLEEP);
+				
+				// Record work time (excludes sleep) for load governor
+				const S32 work_ms = (S32)(frameTimer.getElapsedTimeF64() * 1000.0);
+				AllynLoad::set_work_ms((F32)work_ms);
+				
 				static const LLCachedControl<bool> run_multiple_threads("RunMultipleThreads",false);
 				static const LLCachedControl<S32> yield_time("YieldTime", -1);
 				if(yield_time >= 0)
@@ -1065,31 +1166,44 @@ bool LLAppViewer::mainLoop()
 					LL_RECORD_BLOCK_TIME(FTM_YIELD);
 					ms_sleep(yield_time);
 				}
-				if (   gNoRender
-					   || (gViewerWindow && !gViewerWindow->getWindow()->getVisible())
-						|| (!gFocusMgr.getAppHasFocus() && !AIFilePicker::activePicker) )
+				// Allyn: background frame pacer. The foreground path is untouched;
+				// network, audio, voice and texture fetch keep running, only the
+				// main/render cadence is reduced while another window is active.
+				const bool viewer_hidden = allynViewerHidden();
+				const bool viewer_background = viewer_hidden
+					|| (!allynViewerForeground() && !AIFilePicker::activePicker);
+				const bool pace_allowed = LLStartUp::getStartupState() >= STATE_STARTED
+					&& !gTeleportDisplay;
+				if (pace_allowed && viewer_background)
 				{
-					static LLCachedControl<S32> s_bacground_yeild_time(gSavedSettings, "BackgroundYieldTime", 0);
-					S32 milliseconds_to_sleep = llclamp((S32)s_bacground_yeild_time, 0, 1000);
-					if (milliseconds_to_sleep > 0)
+					static LLCachedControl<S32> s_background_frame_ms(gSavedSettings, "BackgroundYieldTime", 40);
+					S32 target_ms = llclamp((S32)s_background_frame_ms, 0, 1000);
+					if (target_ms > 0 && viewer_hidden)
 					{
-						if(LLStartUp::getStartupState() >= STATE_LOGIN_AUTH_INIT && LLStartUp::getStartupState() < STATE_STARTED)
-							milliseconds_to_sleep = llmin(milliseconds_to_sleep,250);
-						const bool window_on_screen = !gNoRender
-							&& gViewerWindow
-							&& gViewerWindow->getWindow()->getVisible()
-							&& !gViewerWindow->getWindow()->getMinimized();
-						if (window_on_screen)
+						// A minimized or hidden viewer has no visible output; let it
+						// idle at 10 fps so network/messages still make progress.
+						target_ms = llmax(target_ms, 100);
+					}
+					const S32 sleep_ms = target_ms - work_ms;
+					if (target_ms > 0 && sleep_ms > 0)
+					{
+						// Decode and cache work is batched by the idle loop below;
+						// keep it off the CPU during the sleep. Fetch (network) and
+						// audio/voice threads are deliberately left running.
+						LLAppViewer::getTextureCache()->pause();
+						LLAppViewer::getImageDecodeThread()->pause();
+						S32 remaining_ms = sleep_ms;
+						while (remaining_ms > 0 && !LLApp::isExiting())
 						{
-							static LLCachedControl<S32> s_visible_bg_ms(gSavedSettings, "AllynBackgroundVisibleMs", 50);
-							milliseconds_to_sleep = llclamp((S32)s_visible_bg_ms, 1, 250);
-						}
-						const S32 elapsed_ms = (S32)(frameTimer.getElapsedTimeF64() * 1000.0);
-						if (elapsed_ms < milliseconds_to_sleep)
-						{
-							ms_sleep((U32)(milliseconds_to_sleep - elapsed_ms));
-							// Texture cache and decode threads continue running in background
-							// to keep texture loading, JPEG2000 decoding, and GPU uploads active
+							const S32 slice_ms = llmin(remaining_ms, 16);
+							ms_sleep((U32)slice_ms);
+							remaining_ms -= slice_ms;
+							// Wake up as soon as the window is focused or restored,
+							// without waiting for the message pump at the next frame.
+							if ((viewer_hidden && !allynViewerHidden()) || allynViewerForeground())
+							{
+								break;
+							}
 						}
 					}
 				}

@@ -57,8 +57,8 @@
 	<string name="ALLTeleportRetryChoiceRect">Rectangle for the Teleport Retry choice floater</string>
 	<string name="ALLTeleportRetryMode">Default mode after a confirmed region-full teleport failure: 0 = single teleport, 1 = multiple teleport (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Rectangle for the Teleport Retry status floater</string>
-	<string name="AllynBackgroundLoadScale">Maximum fraction of the texture load scale used while the viewer does not have focus (0.1 - 1.0)</string>
-	<string name="AllynBackgroundVisibleMs">Main loop sleep in milliseconds for a visible but unfocused viewer (1 - 250)</string>
+	<string name="AllynBackgroundLoadScale">Maximum fraction of the texture load scale used while the viewer does not have focus (0.1 - 1.0). The background frame pacer already limits CPU; lower this only if background texture loading must yield further.</string>
+	<string name="AllynBackgroundMinScale">Lowest value accepted for AllynBackgroundLoadScale (0.1 - 1.0)</string>
 	<string name="AllynBoldGroupModerator">Should group moderator chat be displayed in bold</string>
 	<string name="AllynFocusPriority">Lower the viewer process priority while it does not have focus</string>
 	<string name="AllynHideAllGroupChats">When true, private group conversations are not received. Each group's own chat setting is left unchanged.</string>
@@ -294,7 +294,7 @@
 	<string name="AvatarRotateThresholdFast">Angle between avatar facing and camera facing at which avatar turns to face same direction as camera, when moving fast (degrees)</string>
 	<string name="AvatarRotateThresholdSlow">Angle between avatar facing and camera facing at which avatar turns to face same direction as camera, when moving slowly (degrees)</string>
 	<string name="BackgroundChatColor">Color of chat bubble background</string>
-	<string name="BackgroundYieldTime">Frame time budget when the viewer is not the foreground window (milliseconds). An on-screen background window uses at most 16. Set to 0 to remove the limit.</string>
+	<string name="BackgroundYieldTime">Target frame time for a background viewer (milliseconds). A visible but unfocused window uses this value; a minimized or hidden window uses at least 100. Set to 0 to disable background throttling.</string>
 	<string name="BasicHelpRect">Rectangle for help window</string>
 	<string name="BeaconsKeepVisible">Don't turn off BeaconsVisible when beacons floater is closed</string>
 	<string name="BeaconsVisible">Show beacons / highlighting</string>

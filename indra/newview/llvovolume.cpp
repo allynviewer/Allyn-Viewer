@@ -997,8 +997,6 @@ static void applyPBRMaterial(LLVOVolume* vol, LLFace* face, S32 index, F32 vsize
 		face->setTexture(LLRender::EMISSIVE_MAP, emissive);
 		face_changed = true;
 	}
-	LLViewerTexture* shown = face->getTexture();
-	U32 want_pool = shown ? LLPipeline::getPoolTypeFromTE(te, shown) : 0;
 	// Do not force the pool here. rebuildGeom() already picks the pool from the
 	// TE once the material is ready; forcing it again makes faces flip between
 	// the PBR pool and the classic/mask/fullbright pools every frame, which

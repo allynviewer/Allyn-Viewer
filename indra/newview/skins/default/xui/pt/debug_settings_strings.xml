@@ -288,7 +288,7 @@
 	<string name="AvatarRotateThresholdFast">Ângulo entre o avatar e a câmera em que o avatar vira para a mesma direção da câmera, ao se mover rapidamente (graus)</string>
 	<string name="AvatarRotateThresholdSlow">Ângulo entre o avatar e a câmera em que o avatar vira para a mesma direção da câmera, ao se mover lentamente (graus)</string>
 	<string name="BackgroundChatColor">Cor do fundo do balão de bate-papo</string>
-	<string name="BackgroundYieldTime">Tempo de quadro quando o viewer não é a janela em primeiro plano (milissegundos). Uma janela visível em segundo plano usa no máximo 16. Use 0 para tirar o limite.</string>
+	<string name="BackgroundYieldTime">Tempo de quadro alvo para o viewer em segundo plano (milissegundos). Uma janela visível sem foco usa este valor; uma janela minimizada ou oculta usa pelo menos 100. Use 0 para desativar o limite de segundo plano.</string>
 	<string name="BasicHelpRect">Retângulo para janela de ajuda</string>
 	<string name="BeaconsKeepVisible">Não desligue BeaconsVisible quando o flutuador de beacons estiver fechado</string>
 	<string name="BeaconsVisible">Mostrar beacons/destaque</string>
