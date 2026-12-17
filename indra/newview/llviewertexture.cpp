@@ -475,6 +475,13 @@ void LLViewerTexture::updateClass(const F32 velocity, const F32 angular_velocity
 	sMaxBoundTextureMemory = gTextureList.getMaxResidentTexMem();
 	sMaxTotalTextureMem = gTextureList.getMaxTotalTextureMem();
 	sMaxDesiredTextureMem = sMaxTotalTextureMem;
+	const bool sys_low = isMemoryForTextureLow() || LLMemory::getMemoryPressureScale() <= 0.35f;
+	static bool was_sys_low = false;
+	if (sys_low && !was_sys_low)
+	{
+		sDesiredDiscardBias = llmax(sDesiredDiscardBias, 1.5f);
+	}
+	was_sys_low = sys_low;
 	if (sBoundTextureMemory >= sMaxBoundTextureMemory ||
 		sTotalTextureMemory >= sMaxTotalTextureMem)
 	{
@@ -485,21 +492,15 @@ void LLViewerTexture::updateClass(const F32 velocity, const F32 angular_velocity
 			sEvaluationTimer.reset();
 		}
 	}
-	else if (sEvaluationTimer.getElapsedTimeF32() > discard_delta_time && isMemoryForTextureLow())
+	else if (sEvaluationTimer.getElapsedTimeF32() > discard_delta_time && sys_low)
 	{
 		sDesiredDiscardBias += discard_bias_delta;
-		sEvaluationTimer.reset();
-	}
-	else if (sEvaluationTimer.getElapsedTimeF32() > discard_delta_time
-		&& LLMemory::getMemoryPressureScale() <= 0.2f)
-	{
-		sDesiredDiscardBias += discard_bias_delta * 0.5f;
 		sEvaluationTimer.reset();
 	}
 	else if (sDesiredDiscardBias > 0.0f &&
 			 sBoundTextureMemory < sMaxBoundTextureMemory * texmem_lower_bound_scale &&
 			 sTotalTextureMemory < sMaxTotalTextureMem * texmem_lower_bound_scale
-			 && LLMemory::getMemoryPressureScale() > 0.35f)
+			 && !sys_low)
 	{
 		if (sEvaluationTimer.getElapsedTimeF32() > discard_delta_time)
 		{
@@ -507,7 +508,7 @@ void LLViewerTexture::updateClass(const F32 velocity, const F32 angular_velocity
 			sEvaluationTimer.reset();
 		}
 	}
-	sDesiredDiscardBias = llclamp(sDesiredDiscardBias, desired_discard_bias_min, desired_discard_bias_max);
+	sDesiredDiscardBias = llclamp(sDesiredDiscardBias, desired_discard_bias_min, 4.f);
 	F32 camera_moving_speed = LLViewerCamera::getInstance()->getAverageSpeed();
 	F32 camera_angular_speed = LLViewerCamera::getInstance()->getAverageAngularSpeed();
 	sCameraMovingBias = llmax(0.2f * camera_moving_speed, 2.0f * camera_angular_speed - 1);
@@ -915,6 +916,9 @@ void LLViewerFetchedTexture::init(bool firstinit)
 	mRawDiscardLevel = INVALID_DISCARD_LEVEL;
 	mMinDiscardLevel = 0;
 	mNoFinerLevel = false;
+	mAllynScaleDown = false;
+	mAllynHeldDown = false;
+	mAllynHeldDownTime = 0.f;
 	mHasFetcher = FALSE;
 	mIsFetching = FALSE;
 	mFetchState = 0;
@@ -1136,6 +1140,7 @@ void LLViewerFetchedTexture::loadFromFastCache()
 }
 void LLViewerFetchedTexture::addToCreateTexture()
 {
+	mAllynScaleDown = false;
 	bool force_update = false;
 	if (getComponents() != mRawImage->getComponents())
 	{
@@ -1219,7 +1224,7 @@ S64 LLViewerFetchedTexture::allynRawBytes() const
 }
 bool LLViewerFetchedTexture::cancelStaleCreate()
 {
-	if (mBoostLevel >= LLGLTexture::BOOST_SCULPTED)
+	if (mBoostLevel >= LLGLTexture::BOOST_SCULPTED || mAllynScaleDown)
 	{
 		return false;
 	}
@@ -1249,6 +1254,8 @@ bool LLViewerFetchedTexture::cancelStaleCreate()
 }
 BOOL LLViewerFetchedTexture::createTexture(LLImageGL::GLTextureName* usename)
 {
+	const bool scale_down = mAllynScaleDown;
+	mAllynScaleDown = false;
 	if (!mNeedsCreateTexture)
 	{
 		destroyRawImage();
@@ -1260,7 +1267,8 @@ BOOL LLViewerFetchedTexture::createTexture(LLImageGL::GLTextureName* usename)
 		LL_WARNS() << "LLViewerTexture trying to create texture with no Raw Image" << LL_ENDL;
 		return FALSE;
 	}
-	if (getDiscardLevel() >= 0
+	if (!scale_down
+		&& getDiscardLevel() >= 0
 		&& mRawDiscardLevel > getDiscardLevel()
 		&& mRawImage->getComponents() == getComponents())
 	{
@@ -1356,6 +1364,11 @@ BOOL LLViewerFetchedTexture::createTexture(LLImageGL::GLTextureName* usename)
 	{
 		LLAppViewer::getTextureFetch()->noteGpuReplace();
 		LLAppViewer::getTextureFetch()->noteUploadedDiscard(getID(), mRawDiscardLevel);
+	}
+	if (scale_down && res)
+	{
+		mAllynHeldDown = true;
+		mAllynHeldDownTime = sCurrentTime;
 	}
 	notifyAboutCreatingTexture();
 	setActive();
@@ -2563,6 +2576,31 @@ void LLViewerFetchedTexture::destroyRawImage()
 		mRawDiscardLevel = INVALID_DISCARD_LEVEL;
 	}
 }
+void LLViewerFetchedTexture::allynReleaseRawMemory(bool drop_cached)
+{
+	if (!needsToSaveRawImage())
+	{
+		mSavedRawImage = NULL;
+		mSavedRawDiscardLevel = -1;
+	}
+	if (drop_cached)
+	{
+		mIsRawImageValid = FALSE;
+	}
+	destroyRawImage();
+	if (drop_cached)
+	{
+		if (mCachedRawImage.notNull())
+		{
+			mCachedRawImage->setInCache(false);
+		}
+		mCachedRawImage = NULL;
+		mCachedRawDiscardLevel = -1;
+		mCachedRawImageReady = FALSE;
+	}
+	mNeedsCreateTexture = FALSE;
+	mAllynScaleDown = false;
+}
 void LLViewerFetchedTexture::switchToCachedImage()
 {
 	if(mCachedRawImage.notNull())
@@ -2884,17 +2922,18 @@ void LLViewerLODTexture::processTextureStats()
 		if (mBoostLevel < LLGLTexture::BOOST_SCULPTED)
 		{
 			F32 bias = sDesiredDiscardBias;
+			const bool mem_tight = isMemoryForTextureLow() || LLMemory::getMemoryPressureScale() <= 0.35f;
 			if (screen_px >= 160.f)
 			{
 				bias = llmin(bias, 0.f);
 			}
 			else if (screen_px >= 96.f || getBoundRecently())
 			{
-				bias = llmin(bias, 0.75f);
+				bias = llmin(bias, mem_tight ? 1.5f : 0.75f);
 			}
 			else if (screen_px >= 64.f)
 			{
-				bias = llmin(bias, 1.5f);
+				bias = llmin(bias, mem_tight ? 2.f : 1.5f);
 			}
 			discard_level += bias;
 			if (screen_px < 96.f)
@@ -2926,10 +2965,11 @@ void LLViewerLODTexture::processTextureStats()
 		if (sDesiredDiscardBias > 0.0f && mBoostLevel < LLGLTexture::BOOST_SCULPTED && current_discard >= 0)
 		{
 			const bool force_down = desired_discard_bias_max <= sDesiredDiscardBias && !mForceToSaveRawImage;
-			const bool over_bound = sBoundTextureMemory > sMaxBoundTextureMemory * texmem_middle_bound_scale
-				|| sTotalTextureMemory > sMaxTotalTextureMem * texmem_middle_bound_scale;
+			const bool over_total = sTotalTextureMemory > sMaxTotalTextureMem * texmem_middle_bound_scale;
+			const bool over_bound = over_total
+				|| sBoundTextureMemory > sMaxBoundTextureMemory * texmem_middle_bound_scale;
 			const bool can_down_visible = force_down
-				|| (!getBoundRecently() && over_bound)
+				|| (!getBoundRecently() && over_total)
 				|| (over_bound && mDesiredDiscardLevel >= mCachedRawDiscardLevel && screen_px < 96.f);
 			if (can_down_visible)
 			{
@@ -2949,6 +2989,21 @@ void LLViewerLODTexture::processTextureStats()
 		}
 	}
 	S32 shown = getDiscardLevel();
+	if (mAllynHeldDown)
+	{
+		const F32 held = sCurrentTime - mAllynHeldDownTime;
+		if (shown < 0
+			|| needsToSaveRawImage()
+			|| !mLoadedCallbackList.empty()
+			|| (held > 1.f && getTimePassedSinceLastBound() < held - 1.f))
+		{
+			mAllynHeldDown = false;
+		}
+		else if (mDesiredDiscardLevel < shown)
+		{
+			mDesiredDiscardLevel = (S8)shown;
+		}
+	}
 	if (shown >= 0 && mDesiredDiscardLevel > shown && mBoostLevel < LLGLTexture::BOOST_SCULPTED && mDesiredDiscardLevel < shown + 2)
 	{
 		mDesiredDiscardLevel = (S8)shown;
@@ -2956,12 +3011,30 @@ void LLViewerLODTexture::processTextureStats()
 }
 bool LLViewerLODTexture::scaleDown()
 {
-	if (hasGLTexture() && mCachedRawDiscardLevel > getDiscardLevel())
+	if (!hasGLTexture() || mCachedRawImage.isNull() || mCachedRawDiscardLevel <= getDiscardLevel())
 	{
-		switchToCachedImage();
-		return true;
+		return false;
 	}
-	return false;
+	if (mBoostLevel > LLGLTexture::BOOST_ALM || mNeedsCreateTexture || mIsFetching)
+	{
+		return false;
+	}
+	if (needsToSaveRawImage() || !mLoadedCallbackList.empty())
+	{
+		return false;
+	}
+	if (mHasFetcher)
+	{
+		if (LLAppViewer::getTextureFetch())
+		{
+			LLAppViewer::getTextureFetch()->deleteRequest(getID(), true);
+		}
+		mHasFetcher = FALSE;
+	}
+	switchToCachedImage();
+	mAllynScaleDown = true;
+	mNoFinerLevel = false;
+	return true;
 }
 void LLViewerMediaTexture::updateClass()
 {

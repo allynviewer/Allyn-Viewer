@@ -182,9 +182,16 @@ bool LLImageDecodeThread::ImageRequest::processRequest()
 			{
 				mFormattedImage->setDiscardLevel(mDiscardLevel);
 			}
-			mDecodedImageRaw = new LLImageRaw(mFormattedImage->getWidth(),
-											  mFormattedImage->getHeight(),
-											  mFormattedImage->getComponents());
+			if (mFormattedImage->getCodec() == IMG_CODEC_J2C)
+			{
+				mDecodedImageRaw = new LLImageRaw(1, 1, mFormattedImage->getComponents());
+			}
+			else
+			{
+				mDecodedImageRaw = new LLImageRaw(mFormattedImage->getWidth(),
+												  mFormattedImage->getHeight(),
+												  mFormattedImage->getComponents());
+			}
 		}
 		if (mDecodedImageRaw.isNull() || !mDecodedImageRaw->getData())
 		{

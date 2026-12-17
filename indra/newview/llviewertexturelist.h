@@ -119,7 +119,7 @@ public:
 	S32Megabytes getMaxTotalTextureMem() const   { return mMaxTotalTextureMemInMegaBytes;}
 	S32 getNumImages()					{ return mImageList.size(); }
 	void updateMaxResidentTexMem(S32Megabytes mem);
-	void allynEmergencyMemoryPurge();
+	void allynEmergencyMemoryPurge(bool drop_cached = false);
 	void doPreloadImages();
 	void doPrefetchImages();
 	void clearFetchingRequests();

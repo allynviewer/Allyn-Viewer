@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2002&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -45,7 +46,6 @@
 #include "llgl.h"
 #define ENABLE_OT_SVG_SUPPORT
 FT_Render_Mode gFontRenderMode = FT_RENDER_MODE_NORMAL;
-bool LLFontFreetype::sOpenGLcrashOnRestart = false;
 LLFontManager *gFontManagerp = nullptr;
 FT_Library gFTLibrary = nullptr;
 void LLFontManager::initClass()
@@ -196,7 +196,7 @@ bool LLFontFreetype::loadFace(const std::string& filename, F32 point_size, F32 v
     {
         FT_Set_Charmap(mFTFace, mFTFace->charmaps[0]);
     }
-    if (!mIsFallback || !sOpenGLcrashOnRestart)
+    if (!mIsFallback)
     {
         addGlyphFromFont(this, 0, 0, EFontGlyphType::Grayscale);
     }
@@ -650,7 +650,7 @@ void LLFontFreetype::resetBitmapCache()
     mCharGlyphInfoMap.clear();
     mFontBitmapCachep->reset();
     mMaxDigitWidth = 0.0f;
-    if (!mIsFallback || !sOpenGLcrashOnRestart)
+    if (!mIsFallback)
     {
         addGlyphFromFont(this, 0, 0, EFontGlyphType::Grayscale);
     }

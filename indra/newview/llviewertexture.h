@@ -153,8 +153,8 @@ private:
 	friend class LLBumpImageList;
 	friend class LLUIImageList;
 	virtual void switchToCachedImage();
-	static bool isMemoryForTextureLow() ;
 protected:
+	static bool isMemoryForTextureLow() ;
 	LLUUID mID;
 	S32 mTextureListType;
 	F32 mSelectedTime;
@@ -288,6 +288,7 @@ public:
 	F32 getDownloadProgress() const {return mDownloadProgress ;}
 	LLImageRaw* reloadRawImage(S8 discard_level) ;
 	void destroyRawImage();
+	void allynReleaseRawMemory(bool drop_cached = false);
 	bool needsToSaveRawImage();
 	const std::string& getUrl() const {return mUrl;}
 	BOOL isDeleted() ;
@@ -354,6 +355,9 @@ protected:
 	F32 mDecodePriority;
 	S32	mMinDiscardLevel;
 	bool mNoFinerLevel;
+	bool mAllynScaleDown;
+	bool mAllynHeldDown;
+	F32 mAllynHeldDownTime;
 	S8  mDesiredDiscardLevel;
 	S8  mMinDesiredDiscardLevel;
 	S8  mNeedsAux;

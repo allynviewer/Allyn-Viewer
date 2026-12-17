@@ -1909,17 +1909,14 @@ bool LLTextureFetchWorker::doWork(S32 param)
 		const S64 raw_limit = AllynLoad::state().raw_limit.load();
 		bool placed = mPriorityDistance >= 0.f || mAvatarWear;
 		const bool near_fov = placed || mScreenPixels >= 96.f;
+		if (hard_full && refine && discard <= 0 && mFinestDecoded > 1 && !mUrgent && !mInterface)
+		{
+			discard = 1;
+		}
 		const bool step_refine = refine && discard >= 1;
-		const bool hard_near_full = refine && discard <= 0
-			&& (placed || mScreenPixels >= 160.f || (mPriorityDistance >= 0.f && mPriorityDistance < 16.f));
-		const bool hard_visible = near_fov
-			&& ((step_refine && (first_complete || mScreenPixels >= 64.f || placed)) || hard_near_full);
-		const bool visible_sharpen = !first_show
-			&& (first_complete || near_fov)
-			&& (
-				(!hard_full && raw_now < raw_limit + (raw_limit / 2))
-				|| (hard_full && hard_visible)
-			);
+		const bool raw_ceiling = raw_now >= raw_limit * 2;
+		const bool visible_sharpen = !first_show && !raw_ceiling
+			&& (first_complete || near_fov || step_refine);
 		const bool raw_held = !mUrgent && !mInterface && !first_show && !first_complete
 			&& !visible_sharpen
 			&& (hard_full || allynRawGateClosed());
@@ -1930,8 +1927,8 @@ bool LLTextureFetchWorker::doWork(S32 param)
 		bool wait_priority = refine && !placed && early_waiting && !allow_starve;
 		U32 pri_bits = getPriority() & LLWorkerThread::PRIORITY_HIGHBITS;
 		bool promoted = pri_bits >= LLWorkerThread::PRIORITY_HIGH;
-		bool defer_full = refine && discard <= 0 && !mInterface && !promoted && !hard_near_full
-			&& (hard_full || (!placed && mScreenPixels < 128.f));
+		bool defer_full = refine && discard <= 0 && !mInterface && !promoted
+			&& !near_fov && mScreenPixels < 128.f;
 		if (slots_full || (wait_priority && !promoted) || defer_full)
 		{
 			mFetcher->mYieldDecode += 1;
@@ -3381,8 +3378,6 @@ void LLTextureFetch::serviceWaits()
 	S32 decode_count = 0;
 	LLTextureFetchWorker* starve_worker = NULL;
 	F32 starve_wait = FETCH_UNPLACED_WAIT;
-	LLTextureFetchWorker* near_refine_worker = NULL;
-	U32 near_refine_score = 0;
 	bool blocked_refine = false;
 	bool promoted_refine = false;
 	LLTextureFetchWorker* cap_workers[8];
@@ -3542,11 +3537,6 @@ void LLTextureFetch::serviceWaits()
 			}
 			bool near_wear = worker->mAvatarWear && worker->mPriorityDistance >= 0.f && worker->mPriorityDistance < 16.f;
 			bool guard = worker->mInterface || (worker->mUrgent && first) || ((zoom || near_wear) && first);
-			if (refine && (placed || pxf >= 96.f) && score >= near_refine_score)
-			{
-				near_refine_score = score;
-				near_refine_worker = worker;
-			}
 			S32 slot = decode_count;
 			if (slot > decode_room)
 			{
@@ -3572,18 +3562,6 @@ void LLTextureFetch::serviceWaits()
 					++decode_count;
 				}
 			}
-		}
-	}
-	if (allynRawHardFull() && near_refine_worker && decode_room == 1 && decode_count == 1 && !decode_guard[0]
-		&& decode_workers[0] != near_refine_worker
-		&& decode_workers[0]->mFinestDecoded < 0
-		&& near_refine_worker->mFinestDecoded >= 0)
-	{
-		static U32 near_fov_turn = 0;
-		++near_fov_turn;
-		if ((near_fov_turn % 3u) == 0u)
-		{
-			decode_workers[0] = near_refine_worker;
 		}
 	}
 	if (starve_worker && decode_room > 0)

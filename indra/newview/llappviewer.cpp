@@ -757,7 +757,6 @@ bool LLAppViewer::init()
 	settings_to_globals();
 	settings_setup_listeners();
 	settings_modify();
-	LLFontFreetype::sOpenGLcrashOnRestart = (getenv("LL_OPENGL_RESTART_CRASH_BUG") != NULL);
 	mSerialNumber = generateSerialNumber();
 	initSLURLHandler();
 	if(false == initHardwareTest())
@@ -941,6 +940,14 @@ void LLAppViewer::checkMemory()
 		low_phys = memstat.ullAvailPhys < (384ULL << 20);
 	}
 #endif
+	{
+		const S64 raw_now = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
+		const S64 raw_limit = AllynLoad::state().raw_limit.load();
+		if (raw_now > raw_limit + (raw_limit / 2))
+		{
+			gTextureList.allynEmergencyMemoryPurge();
+		}
+	}
 	if (mem_scale <= 0.45f || low_phys)
 	{
 		if (!texmem_scaled)
@@ -1315,7 +1322,9 @@ bool LLAppViewer::mainLoop()
 		if (auto mem_leak_instance = LLFloaterMemLeak::getInstance())
 			mem_leak_instance->stop();
 		LLError::LLCallStacks::print();
-		LL_ERRS() << "Bad memory allocation in LLAppViewer::mainLoop()!" << LL_ENDL;
+		LL_WARNS("AppInit") << "Bad memory allocation in LLAppViewer::mainLoop() - emergency purge and quit" << LL_ENDL;
+		gTextureList.allynEmergencyMemoryPurge(true);
+		requestQuit();
 	}
 	delete gServicePump;
 	destroyMainloopTimeout();

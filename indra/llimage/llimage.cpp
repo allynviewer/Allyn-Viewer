@@ -796,6 +796,7 @@ BOOL LLImageRaw::scale( S32 new_width, S32 new_height, BOOL scale_image_data )
 	{
 		if (new_height != old_height)
 		{
+			*AIAccess<S64>(sGlobalRawMemory) -= getDataSize();
 			old_buffer = LLImageBase::release();
 			new_buffer = allocateDataSize(old_width, new_height, getComponents());
 			for (S32 col = 0; col < old_width; ++col)
@@ -806,6 +807,7 @@ BOOL LLImageRaw::scale( S32 new_width, S32 new_height, BOOL scale_image_data )
 		}
 		if (new_width != old_width)
 		{
+			*AIAccess<S64>(sGlobalRawMemory) -= getDataSize();
 			old_buffer = LLImageBase::release();
 			new_buffer = allocateDataSize(new_width, new_height, getComponents());
 			for (S32 row = 0; row < new_height; ++row)
@@ -824,6 +826,7 @@ BOOL LLImageRaw::scale( S32 new_width, S32 new_height, BOOL scale_image_data )
 		}
 		else
 		{
+			*AIAccess<S64>(sGlobalRawMemory) -= getDataSize();
 			old_buffer = LLImageBase::release();
 			new_buffer = allocateDataSize(new_width, new_height, getComponents());
 			for (S32 row = 0; row <	min_height; ++row)
