@@ -3814,6 +3814,9 @@ tag に一致するボットを削除します。</string>
 	<string name="MBAlreadyRunning">
 		[APP_NAME] はすでに起動しています。タスクバーに最小化されていないか確認してください。続く場合はコンピュータを再起動してください。
 	</string>
+	<string name="MBTooManyViewersForMemory">
+		このパソコンのメモリでは [APP_NAME] をもう一つ開けません。[ACTIVE] 起動中、上限は [COUNT] です。既存のウィンドウを閉じてから開いてください。
+	</string>
 	<string name="MBFrozenCrashed">
 		前回の起動で [APP_NAME] が固まったかクラッシュしたようです。クラッシュレポートを送りますか？（環境設定 &gt; 一般 &gt; クラッシュレポートで変更できます）
 	</string>

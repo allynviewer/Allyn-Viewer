@@ -123,9 +123,13 @@ namespace AllynAssetRank
 		{
 			band = 0x4C000000u;
 		}
-		else if (close || px >= 128.f)
+		else if (close || px >= 96.f)
 		{
-			band = 0x24000000u;
+			band = 0x2C000000u;
+		}
+		else if (px >= 64.f)
+		{
+			band = 0x20000000u;
 		}
 		else
 		{

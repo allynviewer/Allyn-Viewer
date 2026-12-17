@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2002&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -292,24 +293,20 @@ public:
 	static U32Kilobytes getMaxMemKB() ;
 	static U32Kilobytes getAllocatedMemKB() ;
 
-	// Step 0: Combined commit pressure sampling (observational only)
 	struct CommitPressureSample
 	{
-		U64 system_commit_limit;      // CommitLimit * PageSize (bytes)
-		U64 system_commit_total;      // CommitTotal * PageSize (bytes)
-		U64 system_commit_peak;       // CommitPeak * PageSize (bytes)
-		U64 process_headroom;         // ullAvailPageFile (bytes)
-		U64 self_commit_private;      // PrivateUsage (bytes)
-		U64 self_commit_pagefile;     // PagefileUsage (bytes)
-		U64 self_working_set;         // WorkingSetSize (bytes)
-		U32 page_size_kb;             // PageSize / 1024
+		U64 system_commit_limit;
+		U64 system_commit_total;
+		U64 system_commit_peak;
+		U64 process_headroom;
+		U64 self_commit_private;
+		U64 self_commit_pagefile;
+		U64 self_working_set;
+		U32 page_size_kb;
 		bool valid;
 	};
 
-	// Sample commit pressure (1 Hz, call from main thread)
 	static void updateCommitPressure();
-
-	// Lock-free accessors for the latest sample
 	static U64 getSystemCommitLimit() noexcept;
 	static U64 getSystemCommitTotal() noexcept;
 	static U64 getSystemCommitPeak() noexcept;
@@ -320,11 +317,13 @@ public:
 	static U32 getPageSizeKB() noexcept;
 	static bool hasValidCommitSample() noexcept;
 	static const CommitPressureSample& getLatestCommitSample() noexcept;
-
-	// Instance slot registry (8 named mutexes)
-	static int getInstanceSlot() noexcept;         // 0..7 or -1 if no slot
-	static int getActiveInstanceCount() noexcept;  // number of occupied slots
-	static bool hasInstanceSlot() noexcept;        // true if this instance has a slot
+	static void refreshActiveInstanceCount();
+	static F32 getMemoryPressureScale();
+	static bool isSystemMemoryCritical();
+	static int getRecommendedMaxInstances();
+	static int getInstanceSlot() noexcept;
+	static int getActiveInstanceCount() noexcept;
+	static bool hasInstanceSlot() noexcept;
 
 private:
 	static char* reserveMem;

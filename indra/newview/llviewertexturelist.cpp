@@ -34,6 +34,7 @@
 #include "llviewerprecompiledheaders.h"
 #include <sys/stat.h>
 #include "llviewertexturelist.h"
+#include "llmemory.h"
 #include "imageids.h"
 #include "llgl.h"
 #include "llimagegl.h"
@@ -698,26 +699,31 @@ static LLTrace::BlockTimerStatHandle FTM_IMAGE_MEDIA("Media");
 static void allynUpdateLoadGovernor()
 {
 	static LLCachedControl<F32> target_fps(gSavedSettings, "AllynLoadTargetFps", 30.f);
-	static LLCachedControl<F32> bg_scale(gSavedSettings, "AllynBackgroundLoadScale", 1.0f);
+	static LLCachedControl<F32> bg_scale(gSavedSettings, "AllynBackgroundLoadScale", 0.4f);
 	static LLCachedControl<S32> http_max(gSavedSettings, "AllynTextureHttpMax", 12);
 	static LLCachedControl<S32> raw_mb(gSavedSettings, "AllynRawMemoryMB", 512);
 	static LLCachedControl<F32> bg_min_scale(gSavedSettings, "AllynBackgroundMinScale", 0.1f);
 	static F32 smooth_ms = 16.f;
 	static F32 scale = 1.f;
-	
-	// Use work_ms (excludes sleep) for smoother control
+	static F32 mem_smooth = 1.f;
+	static F32 mem_sample_at = -1.f;
 	const F32 work_ms = AllynLoad::work_ms();
 	smooth_ms += (work_ms - smooth_ms) * 0.1f;
-	
 	const F32 target_ms = 1000.f / llmax(target_fps.get(), 5.f);
 	if (smooth_ms > target_ms * 1.25f)      scale -= scale * 1.2f * (1.f/60.f);
 	else if (smooth_ms < target_ms * 0.85f) scale += 0.25f * (1.f/60.f);
 	scale = llclamp(scale, 0.15f, 1.f);
-	
+	if (mem_sample_at < 0.f || (gFrameTimeSeconds - mem_sample_at) >= 1.f)
+	{
+		mem_sample_at = gFrameTimeSeconds;
+		const F32 mem_now = LLMemory::getMemoryPressureScale();
+		mem_smooth += (mem_now - mem_smooth) * 0.35f;
+		mem_smooth = llclamp(mem_smooth, 0.08f, 1.f);
+	}
+	const int instances = llmax(1, LLMemory::getActiveInstanceCount());
 	const bool focused = gFocusMgr.getAppHasFocus();
 	const bool starting = LLStartUp::getStartupState() < STATE_STARTED;
-	
-	// Grace period: 60s after login start or region change
+	const bool mem_critical = mem_smooth <= 0.2f;
 	LLViewerRegion* region = gAgent.getRegion();
 	static U64 last_region_handle = 0;
 	static F32 grace_until = 0.f;
@@ -726,8 +732,6 @@ static void allynUpdateLoadGovernor()
 		last_region_handle = region->getHandle();
 		grace_until = gFrameTimeSeconds + 60.f;
 	}
-	// When focus returns, drop any background adaptation immediately so the
-	// foreground viewer refines textures at full speed from the first frame.
 	static bool was_focused = true;
 	if (focused && !was_focused)
 	{
@@ -735,28 +739,51 @@ static void allynUpdateLoadGovernor()
 		grace_until = llmax(grace_until, (F32)gFrameTimeSeconds + 3.f);
 	}
 	was_focused = focused;
-	const bool grace = starting || (gFrameTimeSeconds < grace_until);
+	const bool grace = (starting || (gFrameTimeSeconds < grace_until)) && !mem_critical;
 	AllynLoad::set_grace_until(grace_until);
-	
 	AllynLoad::State& st = AllynLoad::state();
 	st.focused = focused;
-	
+	st.mem_scale = mem_smooth;
+	const F32 mem_factor = focused ? llmax(mem_smooth, 0.5f) : llmax(mem_smooth, 0.3f);
+	F32 load_scale = 1.f;
 	if (grace)
 	{
-		// Full speed during login and region entry
-		st.scale = 1.f;
+		load_scale = 1.f;
 	}
 	else if (focused)
 	{
-		st.scale = scale;
+		load_scale = scale;
 	}
 	else
 	{
-		// Background: clamp to configured minimum
-		st.scale = llmin(scale, llclamp(bg_scale.get(), bg_min_scale.get(), 1.f));
+		F32 bg = llclamp(bg_scale.get(), bg_min_scale.get(), 1.f);
+		if (instances > 1)
+		{
+			bg = llmin(bg, 1.f / (F32)instances);
+		}
+		load_scale = llmin(scale, bg);
 	}
-	st.http_max = llmax(4, http_max.get());
-	st.raw_limit = (S64)llmax(32, raw_mb.get()) * 1024 * 1024;
+	load_scale *= mem_factor;
+	if (instances > 1 && !focused)
+	{
+		load_scale *= llclamp(1.f / sqrtf((F32)instances), 0.35f, 1.f);
+	}
+	st.scale = llclamp(load_scale, focused ? 0.35f : 0.15f, 1.f);
+	const S32 http_share = llmax(focused ? 8 : 4, http_max.get() / llmax(1, instances));
+	st.http_max = llmax(focused ? 6 : 3, (S32)(http_share * llmax(mem_factor, 0.65f) + 0.5f));
+	S32 raw_share = llmax(80, raw_mb.get() / instances);
+#if LL_WINDOWS
+	MEMORYSTATUSEX memstat;
+	memstat.dwLength = sizeof(memstat);
+	if (GlobalMemoryStatusEx(&memstat) && memstat.ullTotalPhys > 0)
+	{
+		const U64 fair_mb = (memstat.ullTotalPhys * 3ULL / 4ULL) / (U64)instances / (1024ULL * 1024ULL);
+		const S32 raw_cap = (S32)llmax((U64)80, fair_mb / 6ULL);
+		raw_share = llmin(raw_share, raw_cap);
+	}
+#endif
+	const S32 raw_floor = focused ? 96 : 64;
+	st.raw_limit = (S64)llmax(raw_floor, (S32)(raw_share * mem_factor)) * 1024 * 1024;
 }
 
 void LLViewerTextureList::updateImages(F32 max_time)
@@ -766,7 +793,8 @@ void LLViewerTextureList::updateImages(F32 max_time)
 		return;
 	}
 	allynUpdateLoadGovernor();
-	max_time *= llclamp(AllynLoad::scale(), 0.4f, 1.f);
+	const F32 unscaled_max_time = max_time;
+	max_time *= llclamp(AllynLoad::scale(), 0.2f, 1.f);
 	S64 global_raw_memory;
 	{
 		global_raw_memory = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
@@ -791,8 +819,60 @@ void LLViewerTextureList::updateImages(F32 max_time)
 	}
 	{
 		LL_RECORD_BLOCK_TIME(FTM_IMAGE_CREATE);
-		max_time = llmax(max_time, total_max_time*.50f);
+		F32 create_budget = llmax(max_time, total_max_time * .50f);
+		create_budget = llmax(create_budget, unscaled_max_time * .45f);
+		global_raw_memory = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
+		const S64 raw_limit_pre = AllynLoad::state().raw_limit.load();
+		if (!mCreateTextureList.empty())
+		{
+			F32 min_create = AllynLoad::focused() ? 0.008f : 0.004f;
+			if (global_raw_memory > raw_limit_pre)
+			{
+				min_create = AllynLoad::focused() ? 0.02f : 0.01f;
+			}
+			create_budget = llmax(create_budget, min_create);
+		}
+		max_time = create_budget;
 		max_time -= updateImagesCreateTextures(max_time);
+	}
+	{
+		global_raw_memory = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
+		const S64 raw_limit = AllynLoad::state().raw_limit.load();
+		const bool over_soft = global_raw_memory > raw_limit + (raw_limit / 4);
+		const bool over_hard = global_raw_memory > raw_limit + raw_limit / 2;
+		if (over_soft || over_hard)
+		{
+			S32 purged = 0;
+			const S32 purge_cap = over_hard ? 128 : 24;
+			for (image_priority_list_t::iterator iter = mImageList.begin();
+				iter != mImageList.end() && purged < purge_cap; ++iter)
+			{
+				LLViewerFetchedTexture* image = *iter;
+				if (!image || !image->isRawImageValid() || image->getRawImage() == NULL)
+				{
+					continue;
+				}
+				if (mCreateTextureList.find(image) != mCreateTextureList.end())
+				{
+					continue;
+				}
+				if (!image->hasGLTexture())
+				{
+					continue;
+				}
+				if (!over_hard
+					&& image->getDiscardLevel() > image->getDesiredDiscardLevel())
+				{
+					continue;
+				}
+				image->destroyRawImage();
+				++purged;
+				if (over_hard && (*AIAccess<S64>(LLImageRaw::sGlobalRawMemory)) <= raw_limit)
+				{
+					break;
+				}
+			}
+		}
 	}
 	if (!mDirtyTextureList.empty())
 	{
@@ -930,29 +1010,51 @@ F32 LLViewerTextureList::updateImagesCreateTextures(F32 max_time)
 	if (gNoRender || gGLManager.mIsDisabled) return 0.0f;
 	LL_RECORD_BLOCK_TIME(FTM_IMAGE_CREATE);
 	LLTimer create_timer;
-	const S64 byte_cap = (S64)(256.f * 1024.f + AllynLoad::scale() * 3.f * 1024.f * 1024.f);
+	const F32 create_scale = AllynLoad::focused()
+		? llmax(AllynLoad::scale(), 0.7f)
+		: llmax(AllynLoad::scale(), 0.35f);
+	const S64 byte_cap = (S64)(1024.f * 1024.f + create_scale * 6.f * 1024.f * 1024.f);
 	S64 bytes = 0;
 	S32 created = 0;
-	image_list_t::iterator enditer = mCreateTextureList.begin();
-	for (image_list_t::iterator iter = mCreateTextureList.begin();
-		 iter != mCreateTextureList.end();)
+	image_list_t done;
+	for (S32 pass = 0; pass < 2; ++pass)
 	{
-		image_list_t::iterator curiter = iter++;
-		LLViewerFetchedTexture *imagep = *curiter;
-		const S64 raw_bytes = imagep->allynRawBytes();
-		if (created > 0 && (bytes + raw_bytes > byte_cap || create_timer.getElapsedTimeF32() > max_time))
+		for (image_list_t::iterator iter = mCreateTextureList.begin();
+			 iter != mCreateTextureList.end(); ++iter)
 		{
-			break;
+			LLViewerFetchedTexture *imagep = *iter;
+			if (!imagep)
+			{
+				continue;
+			}
+			const bool hologram = imagep->getDiscardLevel() < 0;
+			if ((pass == 0 && !hologram) || (pass == 1 && hologram))
+			{
+				continue;
+			}
+			if (done.find(imagep) != done.end())
+			{
+				continue;
+			}
+			const S64 raw_bytes = imagep->allynRawBytes();
+			if (created > 0 && (bytes + raw_bytes > byte_cap || create_timer.getElapsedTimeF32() > max_time))
+			{
+				pass = 2;
+				break;
+			}
+			if (!imagep->cancelStaleCreate())
+			{
+				imagep->createTexture();
+			}
+			bytes += raw_bytes;
+			++created;
+			done.insert(imagep);
 		}
-		enditer = iter;
-		if (!imagep->cancelStaleCreate())
-		{
-			imagep->createTexture();
-		}
-		bytes += raw_bytes;
-		++created;
 	}
-	mCreateTextureList.erase(mCreateTextureList.begin(), enditer);
+	for (image_list_t::iterator iter = done.begin(); iter != done.end(); ++iter)
+	{
+		mCreateTextureList.erase(*iter);
+	}
 	return create_timer.getElapsedTimeF32();
 }
 F32 LLViewerTextureList::updateImagesLoadingFastCache(F32 max_time)
@@ -1028,11 +1130,11 @@ F32 LLViewerTextureList::updateImagesFetchTextures(F32 max_time)
 	static const F32 MIN_PRIORITY_THRESHOLD = gSavedSettings.getF32("TextureFetchUpdatePriorityThreshold");
 	static const bool SKIP_LOW_PRIO = gSavedSettings.getBOOL("TextureFetchUpdateSkipLowPriority");
 	size_t max_priority_count = llmin((S32) (MAX_HIGH_PRIO_COUNT*MAX_HIGH_PRIO_COUNT*gFrameIntervalSeconds)+1, MAX_HIGH_PRIO_COUNT);
-	const F32 allyn_scale = AllynLoad::scale();
-	max_priority_count = llmin(llmax((size_t)8, (size_t)(max_priority_count * allyn_scale)), mImageList.size());
+	const F32 allyn_scale = llmax(AllynLoad::scale(), AllynLoad::focused() ? 0.55f : 0.35f);
+	max_priority_count = llmin(llmax((size_t)16, (size_t)(max_priority_count * allyn_scale)), mImageList.size());
 	size_t total_update_count = mUUIDMap.size();
 	size_t max_update_count = llmin((S32) (MAX_UPDATE_COUNT*MAX_UPDATE_COUNT*gFrameIntervalSeconds)+1, MAX_UPDATE_COUNT);
-	max_update_count = llmin(llmax((size_t)16, (size_t)(max_update_count * allyn_scale)), total_update_count);
+	max_update_count = llmin(llmax((size_t)32, (size_t)(max_update_count * allyn_scale)), total_update_count);
 	typedef std::vector<LLViewerFetchedTexture*> entries_list_t;
 	entries_list_t entries;
 	size_t update_counter = max_priority_count;
@@ -1275,13 +1377,82 @@ S32Megabytes LLViewerTextureList::getMaxVideoRamSetting(bool get_recommended, fl
 	LL_INFOS() << "get_recommended: " << get_recommended << LL_ENDL;
 	LL_INFOS() << "system_ram: " << system_ram << LL_ENDL;
 	LL_INFOS() << "max_texmem: " << max_texmem << LL_ENDL;
+#if LL_WINDOWS
+	MEMORYSTATUSEX memstat;
+	memstat.dwLength = sizeof(memstat);
+	if (GlobalMemoryStatusEx(&memstat) && memstat.ullTotalPhys > 0)
+	{
+		const S32 phys_mb = (S32)(memstat.ullTotalPhys / (1024ULL * 1024ULL));
+		const S32 shared_cap = llmax(256, phys_mb / 4);
+		if (gGLManager.mVRAM > shared_cap * 2)
+		{
+			max_texmem = llmin(max_texmem, S32Megabytes(shared_cap));
+		}
+	}
+#endif
+	const int instances = llmax(1, LLMemory::getActiveInstanceCount());
 	if (get_recommended)
-		max_texmem = llmin(S32Megabytes(max_texmem * .7f), system_ram/2);
+		max_texmem = llmin(S32Megabytes(max_texmem * .5f), system_ram / (2 + instances));
 	else
-		max_texmem = llmin(max_texmem, system_ram);
+		max_texmem = llmin(max_texmem, system_ram / llmax(1, instances));
 	max_texmem = llmin(max_texmem, (S32Megabytes) (mem_multiplier * max_texmem));
+	if (instances > 1)
+	{
+		max_texmem = llmax(getMinVideoRamSetting(), max_texmem / instances);
+	}
 	max_texmem = llclamp(max_texmem, getMinVideoRamSetting(), gMaxVideoRam);
 	return max_texmem;
+}
+void LLViewerTextureList::allynEmergencyMemoryPurge()
+{
+	S64 global_raw = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
+	const S64 raw_limit = AllynLoad::state().raw_limit.load();
+	if (global_raw <= raw_limit)
+	{
+		return;
+	}
+	if (!mCreateTextureList.empty())
+	{
+		updateImagesCreateTextures(AllynLoad::focused() ? 0.03f : 0.015f);
+		global_raw = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
+		if (global_raw <= raw_limit)
+		{
+			return;
+		}
+	}
+	const S64 before = global_raw;
+	S32 purged = 0;
+	const S32 purge_cap = global_raw > raw_limit * 2 ? 256 : 64;
+	for (image_priority_list_t::iterator iter = mImageList.begin();
+		iter != mImageList.end() && purged < purge_cap; ++iter)
+	{
+		LLViewerFetchedTexture* image = *iter;
+		if (!image || !image->isRawImageValid() || image->getRawImage() == NULL)
+		{
+			continue;
+		}
+		if (mCreateTextureList.find(image) != mCreateTextureList.end())
+		{
+			continue;
+		}
+		if (!image->hasGLTexture())
+		{
+			continue;
+		}
+		image->destroyRawImage();
+		++purged;
+		if ((*AIAccess<S64>(LLImageRaw::sGlobalRawMemory)) <= raw_limit)
+		{
+			break;
+		}
+	}
+	if (purged > 0)
+	{
+		global_raw = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
+		LL_WARNS("AppInit") << "Allyn emergency raw purge: " << purged
+			<< " images, raw " << (before >> 20) << "MB -> " << (global_raw >> 20) << "MB"
+			<< " limit " << (raw_limit >> 20) << "MB" << LL_ENDL;
+	}
 }
 const S32Megabytes VIDEO_CARD_FRAMEBUFFER_MEM_MIN(12);
 const S32Megabytes VIDEO_CARD_FRAMEBUFFER_MEM_MAX(512);

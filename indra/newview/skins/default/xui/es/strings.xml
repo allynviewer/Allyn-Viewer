@@ -5205,6 +5205,11 @@ Si persiste, puede que tengas que desinstalar completamente [APP_NAME] y volver 
 Revisa tu barra de tareas y busca una copia minimizada del programa.
 Si este mensaje persiste, reinicia tu equipo.
 	</string>
+	<string name="MBTooManyViewersForMemory">
+		Este equipo no tiene memoria suficiente para otra ventana de [APP_NAME].
+Ya hay [ACTIVE] abiertas; el máximo aquí es [COUNT].
+Cierra una ventana existente antes de abrir otra.
+	</string>
 	<string name="MBFrozenCrashed">
 		[APP_NAME] parece haberse congelado o sufrido un fallo en la ejecución anterior.
 ¿Quieres enviar un reporte de fallos?

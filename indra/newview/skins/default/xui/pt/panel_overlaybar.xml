@@ -15,10 +15,10 @@
 			</layout_stack>
 		</layout_panel>
 		<layout_panel name="ao_remote_container">
-			<button name="overlay_ao_btn" label="AO OFF" label_selected="AO ON" tool_tip="Mostra AO ON ou AO OFF. Clique para abrir as configurações do AO."/>
+			<button name="overlay_ao_btn" label="AO OFF" label_selected="AO ON" control_name="AOEnabled" tool_tip="Mostra AO ON ou AO OFF. Clique para abrir as configurações do AO."/>
 		</layout_panel>
 		<layout_panel name="ao_light_container">
-			<button name="overlay_ao_check" tool_tip="Vermelho deixa o AO OFF. Verde deixa o AO ON. Clique para alternar."/>
+			<button name="overlay_ao_check" control_name="AOEnabled" toggle="true" scale_image="true" image_selected="ao_status_on.png" image_unselected="ao_status_off.png" image_disabled="ao_status_off.png" tool_tip="Vermelho deixa o AO OFF. Verde deixa o AO ON. Clique para alternar."/>
 		</layout_panel>
 		<layout_panel name="media_remote_container">
 			<button name="overlay_volume_btn" label="Volume" label_selected="Volume" tool_tip="Volume, música e mídia. Clique para abrir os controles."/>

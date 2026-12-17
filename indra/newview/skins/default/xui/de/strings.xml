@@ -4484,6 +4484,11 @@ Falls der Fehler dann weiterhin auftritt, müssen Sie [APP_NAME] von Ihrem Syste
 Bitte sehen Sie in Ihrer Menüleiste nach, dort sollte ein Symbol für das Programm angezeigt werden.
 Falls diese Nachricht erneut angezeigt wird, starten Sie Ihren Computer bitte neu.
 	</string>
+	<string name="MBTooManyViewersForMemory">
+		Dieser Computer hat nicht genug Speicher für ein weiteres [APP_NAME]-Fenster.
+[ACTIVE] bereits geöffnet; Maximum hier ist [COUNT].
+Schließen Sie ein vorhandenes Fenster, bevor Sie ein neues öffnen.
+	</string>
 	<string name="MBFrozenCrashed">
 		[APP_NAME] scheint eingefroren zu sein oder ist abgestürzt.
 Möchten Sie einen Absturz-Bericht einschicken?

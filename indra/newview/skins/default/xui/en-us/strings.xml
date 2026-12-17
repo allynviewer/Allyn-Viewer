@@ -5260,6 +5260,11 @@ If it continues to persist, you may need to completely uninstall [APP_NAME] and 
 Check your task bar for a minimized copy of the program.
 If this message persists, restart your computer.
 	</string>
+	<string name="MBTooManyViewersForMemory">
+		This computer does not have enough memory for another [APP_NAME] window.
+[ACTIVE] already running; maximum allowed here is [COUNT].
+Close an existing window before opening a new one.
+	</string>
 	<string name="MBFrozenCrashed">
 		[APP_NAME] appears to have frozen or crashed on the previous run.
 Would you like to send a crash report?

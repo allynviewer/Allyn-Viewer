@@ -15,7 +15,7 @@
 			</layout_stack>
 		</layout_panel>
 		<layout_panel name="ao_remote_container">
-			<button name="overlay_ao_btn" label="AO OFF" label_selected="AO ON"/>
+			<button name="overlay_ao_btn" label="AO OFF" label_selected="AO ON" control_name="AOEnabled"/>
 		</layout_panel>
 		<layout_panel name="media_remote_container">
 			<button name="overlay_volume_btn" label="Volume" label_selected="Volume"/>

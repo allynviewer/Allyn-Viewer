@@ -5,6 +5,7 @@
  * $LicenseInfo:firstyear=2002&license=viewerlgpl$
  * Second Life Viewer Source Code
  * Copyright (C) 2010, Linden Research, Inc.
+ * Modifications Copyright (C) 2026 - Allyn Viewer
  * 
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -133,7 +134,6 @@ void LLMemory::updateMemoryInfo()
 #endif
 }
 
-// Step 0: Combined commit pressure sampling (observational only)
 void LLMemory::updateCommitPressure()
 {
 #if LL_WINDOWS
@@ -250,7 +250,6 @@ const LLMemory::CommitPressureSample& LLMemory::getLatestCommitSample() noexcept
 	return sample;
 }
 
-// Step 0: Instance slot registry accessors
 int LLMemory::getInstanceSlot() noexcept
 {
 	return sMyInstanceSlot.load(std::memory_order_relaxed);
@@ -264,6 +263,127 @@ int LLMemory::getActiveInstanceCount() noexcept
 bool LLMemory::hasInstanceSlot() noexcept
 {
 	return sMyInstanceSlot.load(std::memory_order_relaxed) >= 0;
+}
+
+void LLMemory::refreshActiveInstanceCount()
+{
+#if LL_WINDOWS
+	int count = 0;
+	for (int i = 0; i < 8; ++i)
+	{
+		wchar_t name[64];
+		swprintf_s(name, 64, L"Local\\AllynViewerMemSlot_v1_%d", i);
+		HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, name);
+		if (h)
+		{
+			++count;
+			CloseHandle(h);
+		}
+	}
+	if (count < 1)
+	{
+		count = 1;
+	}
+	sActiveInstanceCount.store(count, std::memory_order_relaxed);
+#endif
+}
+
+F32 LLMemory::getMemoryPressureScale()
+{
+	F32 scale = 1.f;
+#if LL_WINDOWS
+	refreshActiveInstanceCount();
+	updateCommitPressure();
+	MEMORYSTATUSEX memstat;
+	memstat.dwLength = sizeof(memstat);
+	if (!GlobalMemoryStatusEx(&memstat))
+	{
+		return scale;
+	}
+	const int instances = llmax(1, getActiveInstanceCount());
+	const U64 avail_phys = memstat.ullAvailPhys;
+	const U64 total_phys = memstat.ullTotalPhys;
+	const U64 self_private = getSelfCommitPrivate();
+	const U64 fair_share = total_phys > 0 ? (total_phys * 3ULL / 4ULL) / (U64)instances : 0;
+	if (avail_phys < (96ULL << 20))
+	{
+		scale = llmin(scale, 0.2f);
+	}
+	else if (avail_phys < (192ULL << 20))
+	{
+		scale = llmin(scale, 0.35f);
+	}
+	else if (avail_phys < (384ULL << 20))
+	{
+		scale = llmin(scale, 0.55f);
+	}
+	else if (avail_phys < (640ULL << 20))
+	{
+		scale = llmin(scale, 0.75f);
+	}
+	if (hasValidCommitSample())
+	{
+		const U64 limit = getSystemCommitLimit();
+		const U64 total = getSystemCommitTotal();
+		if (limit > 0)
+		{
+			const F32 commit_ratio = (F32)((double)total / (double)limit);
+			if (commit_ratio > 0.88f)
+			{
+				scale = llmin(scale, 0.45f);
+			}
+			if (commit_ratio > 0.94f)
+			{
+				scale = llmin(scale, 0.3f);
+			}
+			if (commit_ratio > 0.97f)
+			{
+				scale = llmin(scale, 0.2f);
+			}
+		}
+	}
+	if (fair_share > 0 && self_private > fair_share)
+	{
+		const F32 over = (F32)((double)fair_share / (double)self_private);
+		scale = llmin(scale, llclamp(over, 0.25f, 1.f));
+	}
+#endif
+	return llclamp(scale, 0.15f, 1.f);
+}
+
+bool LLMemory::isSystemMemoryCritical()
+{
+	return getMemoryPressureScale() <= 0.2f;
+}
+
+int LLMemory::getRecommendedMaxInstances()
+{
+	int max_instances = 6;
+#if LL_WINDOWS
+	MEMORYSTATUSEX memstat;
+	memstat.dwLength = sizeof(memstat);
+	if (GlobalMemoryStatusEx(&memstat))
+	{
+		const U64 total_gb = memstat.ullTotalPhys / (1024ULL * 1024ULL * 1024ULL);
+		if (total_gb < 10)
+		{
+			max_instances = 2;
+		}
+		else if (total_gb < 14)
+		{
+			max_instances = 3;
+		}
+		else if (total_gb < 20)
+		{
+			max_instances = 4;
+		}
+		else if (total_gb < 28)
+		{
+			max_instances = 5;
+		}
+	}
+#endif
+	return max_instances;
 }
 void* LLMemory::tryToAlloc(void* address, U32 size)
 {

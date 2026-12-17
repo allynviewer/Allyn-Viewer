@@ -13283,13 +13283,13 @@ This should be as low as possible, but too low may break functionality</string>
     <key>AllynBackgroundLoadScale</key>
     <map>
       <key>Comment</key>
-      <string>Maximum fraction of the texture load scale used while the viewer does not have focus (0.1 - 1.0). The background frame pacer already limits CPU; lower this only if background texture loading must yield further.</string>
+      <string>Maximum fraction of the texture load scale used while the viewer does not have focus (0.1 - 1.0). Lower by default so background multi-instance viewers do not exhaust system RAM.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
       <string>F32</string>
       <key>Value</key>
-      <real>1.0</real>
+      <real>0.4</real>
     </map>
     <key>AllynBackgroundMinScale</key>
     <map>

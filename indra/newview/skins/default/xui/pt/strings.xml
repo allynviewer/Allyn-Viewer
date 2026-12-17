@@ -2303,6 +2303,11 @@ Se o error persistir, pode ser necessário desinstalar completamente [APP_NAME] 
 Verifique a sua barra de tarefas para obter uma cópia do programa minimizado.
 Se a mensagem persistir, reinicie o computador.
 	</string>
+	<string name="MBTooManyViewersForMemory">
+		Este computador não tem memória suficiente para outra janela do [APP_NAME].
+Já há [ACTIVE] abertas; o máximo aqui é [COUNT].
+Feche uma janela existente antes de abrir outra.
+	</string>
 	<string name="MBFrozenCrashed">
 		[APP_NAME] parece ter congelado ou falhado na execução anterior. Enviar relatório de falha?
 	</string>

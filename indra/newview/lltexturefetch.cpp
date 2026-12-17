@@ -663,8 +663,8 @@ S32 discardForDecode(bool have_all, bool j2c, S32 loaded, S32 desired)
 	}
 	return discard;
 }
-const F32 TEXTURE_WORLD_FIRST_EXTENT = 64.f;
-const F32 TEXTURE_WEAR_FIRST_EXTENT = 128.f;
+const F32 TEXTURE_WORLD_FIRST_EXTENT = 128.f;
+const F32 TEXTURE_WEAR_FIRST_EXTENT = 160.f;
 F32 firstDecodeExtent(bool wear)
 {
 	return wear ? TEXTURE_WEAR_FIRST_EXTENT : TEXTURE_WORLD_FIRST_EXTENT;
@@ -712,31 +712,46 @@ DecodeStage classifyDecodeStage(bool unseen, bool have_all, S32 discard, S32 fin
 }
 const U32 REFINE_STARVE_PROMOTE_AFTER = 32u;
 }
+static S64 allynRawHardLimit()
+{
+	const S64 limit = AllynLoad::state().raw_limit.load();
+	return limit + (limit / 4);
+}
+
+static bool allynRawHardFull()
+{
+	return *AIAccess<S64>(LLImageRaw::sGlobalRawMemory) >= allynRawHardLimit();
+}
+
 static bool allynRawGateClosed()
 {
 	static bool closed = false;
-	static U64 closed_at = 0;
-	static U64 last_pass = 0;
+	static LLTimer valve_timer;
 	const S64 raw = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
 	const S64 limit = AllynLoad::state().raw_limit.load();
-	const U64 now = LLTimer::getTotalTime();
+	if (raw >= allynRawHardLimit())
+	{
+		closed = true;
+		return true;
+	}
 	if (closed)
 	{
-		if (raw < limit * 9 / 10) closed = false;
+		if (raw < limit * 85 / 100)
+		{
+			closed = false;
+		}
+		else if (valve_timer.getElapsedTimeF32() >= 0.5f)
+		{
+			valve_timer.reset();
+			return false;
+		}
 	}
 	else if (raw > limit)
 	{
 		closed = true;
-		closed_at = now;
-		last_pass = now;
+		valve_timer.reset();
 	}
-	if (!closed) return false;
-	if (now - closed_at > (U64)3000000 && now - last_pass > (U64)500000)
-	{
-		last_pass = now;
-		return false;
-	}
-	return true;
+	return closed;
 }
 const char* LLTextureFetchWorker::sStateDescs[] = {
 	"INVALID",
@@ -1888,26 +1903,35 @@ bool LLTextureFetchWorker::doWork(S32 param)
 		{
 			slots = 1;
 		}
-		// Allyn: never hold a first show (nothing decoded yet).  Holding it is
-		// what leaves an object stuck as hologram/gray: the raw gate stays
-		// closed for hours once raw memory is above the limit, so a texture
-		// that never got its first decode would never get one at all.
-		// Sharpening an already-visible texture is exempt from the gate only
-		// while raw memory stays below twice the limit, so growth is bounded.
+		const bool hard_full = allynRawHardFull();
 		const bool first_show = mFinestDecoded < 0;
-		const bool visible_sharpen = !first_show && mScreenPixels >= 128.f
-			&& *AIAccess<S64>(LLImageRaw::sGlobalRawMemory) < AllynLoad::state().raw_limit.load() * 2;
-		const bool raw_held = !first_show && !mUrgent && !mInterface
-			&& !visible_sharpen && allynRawGateClosed();
+		const S64 raw_now = *AIAccess<S64>(LLImageRaw::sGlobalRawMemory);
+		const S64 raw_limit = AllynLoad::state().raw_limit.load();
+		bool placed = mPriorityDistance >= 0.f || mAvatarWear;
+		const bool near_fov = placed || mScreenPixels >= 96.f;
+		const bool step_refine = refine && discard >= 1;
+		const bool hard_near_full = refine && discard <= 0
+			&& (placed || mScreenPixels >= 160.f || (mPriorityDistance >= 0.f && mPriorityDistance < 16.f));
+		const bool hard_visible = near_fov
+			&& ((step_refine && (first_complete || mScreenPixels >= 64.f || placed)) || hard_near_full);
+		const bool visible_sharpen = !first_show
+			&& (first_complete || near_fov)
+			&& (
+				(!hard_full && raw_now < raw_limit + (raw_limit / 2))
+				|| (hard_full && hard_visible)
+			);
+		const bool raw_held = !mUrgent && !mInterface && !first_show && !first_complete
+			&& !visible_sharpen
+			&& (hard_full || allynRawGateClosed());
 		bool slots_full = ((S32)mFetcher->mDecodesInFlight >= slots) || raw_held;
 		bool wear_waiting = (S32)mFetcher->mWearFirstWaiting > 0;
 		bool early_waiting = (S32)mFetcher->mFirstShowWaiting > 0 || (S32)mFetcher->mFirstCompleteWaiting > 0;
 		bool allow_starve = (U32)mFetcher->mRefineStarveSkip >= REFINE_STARVE_PROMOTE_AFTER;
-		bool placed = mPriorityDistance >= 0.f || mAvatarWear;
 		bool wait_priority = refine && !placed && early_waiting && !allow_starve;
 		U32 pri_bits = getPriority() & LLWorkerThread::PRIORITY_HIGHBITS;
 		bool promoted = pri_bits >= LLWorkerThread::PRIORITY_HIGH;
-		bool defer_full = refine && discard <= 0 && !mInterface && !promoted;
+		bool defer_full = refine && discard <= 0 && !mInterface && !promoted && !hard_near_full
+			&& (hard_full || (!placed && mScreenPixels < 128.f));
 		if (slots_full || (wait_priority && !promoted) || defer_full)
 		{
 			mFetcher->mYieldDecode += 1;
@@ -3074,10 +3098,17 @@ S32 LLTextureFetch::textureHttpWater() const
 	const S32 cap = AllynLoad::state().http_max.load();
 	S32 base = ((S32)mHttpSendWaiting >= 100) ? TEXTURE_HTTP_COLD_WATER : TEXTURE_HTTP_HIGH_WATER;
 	base = llmin(base, cap);
-	// A focused viewer keeps a healthy floor: full resolution refines need HTTP
-	// slots of their own, and starving them keeps the screen blurry for a long time.
 	const S32 min_water = AllynLoad::focused() ? llmin(12, cap) : 4;
-	return llmax(min_water, (S32)(base * AllynLoad::scale() + 0.5f));
+	S32 water = llmax(min_water, (S32)(base * AllynLoad::scale() + 0.5f));
+	if (allynRawHardFull())
+	{
+		water = llmin(water, AllynLoad::focused() ? 5 : 2);
+	}
+	else if (allynRawGateClosed())
+	{
+		water = llmin(water, AllynLoad::focused() ? 8 : 3);
+	}
+	return water;
 }
 bool LLTextureFetch::deferFinerFetch() const
 {
@@ -3350,6 +3381,8 @@ void LLTextureFetch::serviceWaits()
 	S32 decode_count = 0;
 	LLTextureFetchWorker* starve_worker = NULL;
 	F32 starve_wait = FETCH_UNPLACED_WAIT;
+	LLTextureFetchWorker* near_refine_worker = NULL;
+	U32 near_refine_score = 0;
 	bool blocked_refine = false;
 	bool promoted_refine = false;
 	LLTextureFetchWorker* cap_workers[8];
@@ -3364,7 +3397,11 @@ void LLTextureFetch::serviceWaits()
 	{
 		decode_room = 0;
 	}
-	if (decode_room > 1 && *AIAccess<S64>(LLImageRaw::sGlobalRawMemory) > AllynLoad::state().raw_limit.load())
+	if (allynRawHardFull())
+	{
+		decode_room = 1;
+	}
+	else if (decode_room > 1 && *AIAccess<S64>(LLImageRaw::sGlobalRawMemory) > AllynLoad::state().raw_limit.load())
 	{
 		decode_room = 1;
 	}
@@ -3505,6 +3542,11 @@ void LLTextureFetch::serviceWaits()
 			}
 			bool near_wear = worker->mAvatarWear && worker->mPriorityDistance >= 0.f && worker->mPriorityDistance < 16.f;
 			bool guard = worker->mInterface || (worker->mUrgent && first) || ((zoom || near_wear) && first);
+			if (refine && (placed || pxf >= 96.f) && score >= near_refine_score)
+			{
+				near_refine_score = score;
+				near_refine_worker = worker;
+			}
 			S32 slot = decode_count;
 			if (slot > decode_room)
 			{
@@ -3530,6 +3572,18 @@ void LLTextureFetch::serviceWaits()
 					++decode_count;
 				}
 			}
+		}
+	}
+	if (allynRawHardFull() && near_refine_worker && decode_room == 1 && decode_count == 1 && !decode_guard[0]
+		&& decode_workers[0] != near_refine_worker
+		&& decode_workers[0]->mFinestDecoded < 0
+		&& near_refine_worker->mFinestDecoded >= 0)
+	{
+		static U32 near_fov_turn = 0;
+		++near_fov_turn;
+		if ((near_fov_turn % 3u) == 0u)
+		{
+			decode_workers[0] = near_refine_worker;
 		}
 	}
 	if (starve_worker && decode_room > 0)

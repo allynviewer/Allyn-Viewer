@@ -57,7 +57,7 @@
 	<string name="ALLTeleportRetryChoiceRect">Rectangle for the Teleport Retry choice floater</string>
 	<string name="ALLTeleportRetryMode">Default mode after a confirmed region-full teleport failure: 0 = single teleport, 1 = multiple teleport (Allyn Viewer)</string>
 	<string name="ALLTeleportRetryStatusRect">Rectangle for the Teleport Retry status floater</string>
-	<string name="AllynBackgroundLoadScale">Maximum fraction of the texture load scale used while the viewer does not have focus (0.1 - 1.0). The background frame pacer already limits CPU; lower this only if background texture loading must yield further.</string>
+	<string name="AllynBackgroundLoadScale">Maximum fraction of the texture load scale used while the viewer does not have focus (0.1 - 1.0). Lower by default so background multi-instance viewers do not exhaust system RAM.</string>
 	<string name="AllynBackgroundMinScale">Lowest value accepted for AllynBackgroundLoadScale (0.1 - 1.0)</string>
 	<string name="AllynBoldGroupModerator">Should group moderator chat be displayed in bold</string>
 	<string name="AllynFocusPriority">Lower the viewer process priority while it does not have focus</string>

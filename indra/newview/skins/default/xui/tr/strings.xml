@@ -5088,6 +5088,9 @@ Sorun devam ederse [APP_NAME] uygulamasını tamamen kaldırıp yeniden yükleme
 	<string name="MBAlreadyRunning">[APP_NAME] zaten çalışıyor.
 Programın simge durumuna küçültülmüş bir kopyası için görev çubuğunuzu kontrol edin.
 Bu mesaj devam ederse bilgisayarınızı yeniden başlatın.</string>
+	<string name="MBTooManyViewersForMemory">Bu bilgisayarda başka bir [APP_NAME] penceresi için yeterli bellek yok.
+[ACTIVE] zaten açık; buradaki azami sayı [COUNT].
+Yenisini açmadan önce mevcut bir pencereyi kapatın.</string>
 	<string name="MBFrozenCrashed">[APP_NAME] önceki çalıştırmada donmuş veya çökmüş gibi görünüyor.
 Bir kilitlenme raporu göndermek ister misiniz?
 

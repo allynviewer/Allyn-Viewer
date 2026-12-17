@@ -283,6 +283,7 @@ int APIENTRY WINMAIN(HINSTANCE hInstance,
 	if(!ok)
 	{
 		LL_WARNS() << "Application init failed." << LL_ENDL;
+		cleanup_memory_slots();
 		AllynCrashReport::descartarSessaoLimpa();
 		delete viewer_app_ptr;
 		viewer_app_ptr = nullptr;

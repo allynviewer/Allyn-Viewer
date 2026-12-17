@@ -875,6 +875,25 @@ void LLAppViewer::initMaxHeapSize()
 {
 	F32Gigabytes max_heap_size_gb = (F32Gigabytes)gSavedSettings.getF32("MaxHeapSize") ;
 	BOOL enable_mem_failure_prevention = gSavedSettings.getBOOL("MemoryFailurePreventionEnabled") ;
+#if LL_WINDOWS
+	LLMemory::refreshActiveInstanceCount();
+	const int instances = llmax(1, LLMemory::getActiveInstanceCount());
+	if (instances > 1)
+	{
+		MEMORYSTATUSEX memstat;
+		memstat.dwLength = sizeof(memstat);
+		if (GlobalMemoryStatusEx(&memstat) && memstat.ullTotalPhys > 0)
+		{
+			const F32 fair_gb = (F32)((double)(memstat.ullTotalPhys * 3ULL / 4ULL)
+				/ (double)instances
+				/ (1024.0 * 1024.0 * 1024.0));
+			if (fair_gb > 0.5f)
+			{
+				max_heap_size_gb = llmin(max_heap_size_gb, (F32Gigabytes)fair_gb);
+			}
+		}
+	}
+#endif
 	LLMemory::initMaxHeapSizeGB(max_heap_size_gb, enable_mem_failure_prevention) ;
 }
 void LLAppViewer::checkMemory()
@@ -885,13 +904,9 @@ void LLAppViewer::checkMemory()
 		return ;
 	}
 	mMemCheckTimer.reset() ;
-
-	LL_INFOS("AppInit") << "[MemPressure] checkMemory() fired, elapsed=" << mMemCheckTimer.getElapsedTimeF32() << LL_ENDL;
-
-	// Step 0: Combined commit pressure sampling (observational only)
+	LLMemory::refreshActiveInstanceCount();
 	LLMemory::updateCommitPressure();
-
-	// Log commit pressure sample for diagnostics
+	const F32 mem_scale = LLMemory::getMemoryPressureScale();
 	if (LLMemory::hasValidCommitSample())
 	{
 		U64 sys_limit = LLMemory::getSystemCommitLimit();
@@ -903,7 +918,6 @@ void LLAppViewer::checkMemory()
 		U32 page_kb = LLMemory::getPageSizeKB();
 		int my_slot = LLMemory::getInstanceSlot();
 		int active_count = LLMemory::getActiveInstanceCount();
-
 		LL_INFOS("AppInit") << "[MemPressure] Commit sample: sys_limit=" << (sys_limit >> 20) << "MB"
 			<< " sys_total=" << (sys_total >> 20) << "MB"
 			<< " sys_used=" << ((sys_limit > sys_total) ? ((sys_limit - sys_total) >> 20) : 0) << "MB free"
@@ -914,9 +928,33 @@ void LLAppViewer::checkMemory()
 			<< " page=" << page_kb << "KB"
 			<< " slot=" << my_slot
 			<< " active=" << active_count
+			<< " scale=" << mem_scale
 			<< LL_ENDL;
 	}
-
+	static bool texmem_scaled = false;
+	bool low_phys = false;
+#if LL_WINDOWS
+	MEMORYSTATUSEX memstat;
+	memstat.dwLength = sizeof(memstat);
+	if (GlobalMemoryStatusEx(&memstat))
+	{
+		low_phys = memstat.ullAvailPhys < (384ULL << 20);
+	}
+#endif
+	if (mem_scale <= 0.45f || low_phys)
+	{
+		if (!texmem_scaled)
+		{
+			gTextureList.updateMaxResidentTexMem(S32Megabytes(-1));
+			texmem_scaled = true;
+		}
+		gTextureList.allynEmergencyMemoryPurge();
+	}
+	else if (texmem_scaled && mem_scale >= 0.7f && !low_phys)
+	{
+		gTextureList.updateMaxResidentTexMem(S32Megabytes(-1));
+		texmem_scaled = false;
+	}
 	if (gGLManager.mDebugGPU)
 	{
 		LLMemory::updateMemoryInfo() ;
@@ -3917,6 +3955,7 @@ void LLAppViewer::handleLoginComplete()
 	LLUUID id(gInventory.findCategoryUUIDForType(LLFolderType::FT_INBOX, true));
 	if (id.notNull()) gInventory.consolidateForType(id, LLFolderType::FT_INBOX);
 	AllynCrashReport::registrarInicio("login:completo");
+	AllynCrashReport::marcarEtapa("mundo");
 	writeDebugInfo();
 	AllynPresence::start();
 }

@@ -4085,6 +4085,9 @@ Si ce message continue d'apparaître, contactez le [SUPPORT_SITE].</string>
 	<string name="MBAlreadyRunning">[APP_NAME] est déjà en cours d'exécution.
 Regardez dans la barre des tâches si une copie du programme est réduite.
 Si ce message persiste, redémarrez votre ordinateur.</string>
+	<string name="MBTooManyViewersForMemory">Cet ordinateur n'a pas assez de mémoire pour une autre fenêtre [APP_NAME].
+[ACTIVE] déjà ouvertes ; le maximum ici est [COUNT].
+Fermez une fenêtre existante avant d'en ouvrir une nouvelle.</string>
 	<string name="MBCmdLineError">Une erreur a été détectée lors de l'analyse de la ligne de commande.
 Consultez : http://wiki.secondlife.com/wiki/Client_parameters
 Erreur :</string>

@@ -47,6 +47,7 @@
 #include "llviewertexturelist.h"
 #include "llviewercontrol.h"
 #include "pipeline.h"
+#include "llmemory.h"
 #include "llappviewer.h"
 #include "llface.h"
 #include "llviewerobject.h"
@@ -400,24 +401,44 @@ bool LLViewerTexture::isMemoryForTextureLow()
 	timer.reset();
 	LL_RECORD_BLOCK_TIME(FTM_TEXTURE_MEMORY_CHECK);
 	static const S32 MIN_FREE_VRAM_MB = 128;
-	static const S32Megabytes MIN_FREE_MAIN_MEMORY(512);
+	static const S32Megabytes MIN_FREE_MAIN_MEMORY(384);
 	bool low_mem = false;
-	if (gGLManager.mHasATIMemInfo)
+	bool shared_gpu = false;
+#if LL_WINDOWS
+	MEMORYSTATUSEX memstat;
+	memstat.dwLength = sizeof(memstat);
+	if (GlobalMemoryStatusEx(&memstat) && memstat.ullTotalPhys > 0)
 	{
-		S32 meminfo[4];
-		glGetIntegerv(GL_TEXTURE_FREE_MEMORY_ATI, meminfo);
-		if ((meminfo[0] >> 10) < MIN_FREE_VRAM_MB)
+		const S32 phys_mb = (S32)(memstat.ullTotalPhys / (1024ULL * 1024ULL));
+		if (phys_mb > 0 && gGLManager.mVRAM > phys_mb / 2)
+		{
+			shared_gpu = true;
+		}
+		if (memstat.ullAvailPhys < (256ULL << 20))
 		{
 			low_mem = true;
 		}
 	}
-	else if (gGLManager.mHasNVXMemInfo)
+#endif
+	if (!shared_gpu)
 	{
-		S32 free_kb = 0;
-		glGetIntegerv(GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, &free_kb);
-		if ((free_kb >> 10) < MIN_FREE_VRAM_MB)
+		if (gGLManager.mHasATIMemInfo)
 		{
-			low_mem = true;
+			S32 meminfo[4];
+			glGetIntegerv(GL_TEXTURE_FREE_MEMORY_ATI, meminfo);
+			if ((meminfo[0] >> 10) < MIN_FREE_VRAM_MB)
+			{
+				low_mem = true;
+			}
+		}
+		else if (gGLManager.mHasNVXMemInfo)
+		{
+			S32 free_kb = 0;
+			glGetIntegerv(GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, &free_kb);
+			if ((free_kb >> 10) < MIN_FREE_VRAM_MB)
+			{
+				low_mem = true;
+			}
 		}
 	}
 	if (!low_mem)
@@ -464,9 +485,21 @@ void LLViewerTexture::updateClass(const F32 velocity, const F32 angular_velocity
 			sEvaluationTimer.reset();
 		}
 	}
+	else if (sEvaluationTimer.getElapsedTimeF32() > discard_delta_time && isMemoryForTextureLow())
+	{
+		sDesiredDiscardBias += discard_bias_delta;
+		sEvaluationTimer.reset();
+	}
+	else if (sEvaluationTimer.getElapsedTimeF32() > discard_delta_time
+		&& LLMemory::getMemoryPressureScale() <= 0.2f)
+	{
+		sDesiredDiscardBias += discard_bias_delta * 0.5f;
+		sEvaluationTimer.reset();
+	}
 	else if (sDesiredDiscardBias > 0.0f &&
 			 sBoundTextureMemory < sMaxBoundTextureMemory * texmem_lower_bound_scale &&
-			 sTotalTextureMemory < sMaxTotalTextureMem * texmem_lower_bound_scale)
+			 sTotalTextureMemory < sMaxTotalTextureMem * texmem_lower_bound_scale
+			 && LLMemory::getMemoryPressureScale() > 0.35f)
 	{
 		if (sEvaluationTimer.getElapsedTimeF32() > discard_delta_time)
 		{
@@ -1041,6 +1074,7 @@ void LLViewerFetchedTexture::destroyTexture()
 	{
 		return;
 	}
+	const bool over_budget = LLImageGL::sGlobalTextureMemory >= sMaxDesiredTextureMem * 0.95f;
 	bool idle_unused = isDeletionCandidate()
 		&& getTotalNumFaces() == 0
 		&& !hasParcelMedia()
@@ -1060,7 +1094,7 @@ void LLViewerFetchedTexture::destroyTexture()
 			}
 		}
 	}
-	if (!idle_unused)
+	if (!over_budget && !idle_unused)
 	{
 		return;
 	}
@@ -2847,6 +2881,28 @@ void LLViewerLODTexture::processTextureStats()
 			}
 		}
 		F32 discard_level = (F32)LLImageJ2C::discardLevelForExtent(llmax(mFullWidth, mFullHeight), screen_px);
+		if (mBoostLevel < LLGLTexture::BOOST_SCULPTED)
+		{
+			F32 bias = sDesiredDiscardBias;
+			if (screen_px >= 160.f)
+			{
+				bias = llmin(bias, 0.f);
+			}
+			else if (screen_px >= 96.f || getBoundRecently())
+			{
+				bias = llmin(bias, 0.75f);
+			}
+			else if (screen_px >= 64.f)
+			{
+				bias = llmin(bias, 1.5f);
+			}
+			discard_level += bias;
+			if (screen_px < 96.f)
+			{
+				discard_level *= sDesiredDiscardScale;
+			}
+			discard_level += sCameraMovingDiscardBias;
+		}
 		discard_level = floorf(discard_level);
 		F32 min_discard = 0.f;
 		U32 desired_size = MAX_IMAGE_SIZE_DEFAULT;
@@ -2859,17 +2915,38 @@ void LLViewerLODTexture::processTextureStats()
 		}
 		else if (mBoostLevel <= LLGLTexture::BOOST_SCULPTED)
 		{
-			desired_size = (U32)MAX_IMAGE_SIZE;
+			desired_size = DESIRED_NORMAL_TEXTURE_SIZE;
 		}
 		if ((U32)mFullWidth > desired_size || (U32)mFullHeight > desired_size)
 			min_discard = 1.f;
 		discard_level = llclamp(discard_level, min_discard, (F32)MAX_DISCARD_LEVEL);
 		mDesiredDiscardLevel = llmin(getMaxDiscardLevel() + 1, (S32)discard_level);
 		mDesiredDiscardLevel = llmin(mMinDesiredDiscardLevel, mDesiredDiscardLevel);
+		S32 current_discard = getDiscardLevel();
+		if (sDesiredDiscardBias > 0.0f && mBoostLevel < LLGLTexture::BOOST_SCULPTED && current_discard >= 0)
+		{
+			const bool force_down = desired_discard_bias_max <= sDesiredDiscardBias && !mForceToSaveRawImage;
+			const bool over_bound = sBoundTextureMemory > sMaxBoundTextureMemory * texmem_middle_bound_scale
+				|| sTotalTextureMemory > sMaxTotalTextureMem * texmem_middle_bound_scale;
+			const bool can_down_visible = force_down
+				|| (!getBoundRecently() && over_bound)
+				|| (over_bound && mDesiredDiscardLevel >= mCachedRawDiscardLevel && screen_px < 96.f);
+			if (can_down_visible)
+			{
+				scaleDown();
+			}
+		}
 	}
 	if(mForceToSaveRawImage && mDesiredSavedRawDiscardLevel >= 0)
 	{
 		mDesiredDiscardLevel = llmin(mDesiredDiscardLevel, (S8)mDesiredSavedRawDiscardLevel);
+	}
+	else if (LLPipeline::sMemAllocationThrottled && !getBoundRecently())
+	{
+		if (scaleDown())
+		{
+			mDesiredDiscardLevel = mCachedRawDiscardLevel;
+		}
 	}
 	S32 shown = getDiscardLevel();
 	if (shown >= 0 && mDesiredDiscardLevel > shown && mBoostLevel < LLGLTexture::BOOST_SCULPTED && mDesiredDiscardLevel < shown + 2)
@@ -2879,6 +2956,11 @@ void LLViewerLODTexture::processTextureStats()
 }
 bool LLViewerLODTexture::scaleDown()
 {
+	if (hasGLTexture() && mCachedRawDiscardLevel > getDiscardLevel())
+	{
+		switchToCachedImage();
+		return true;
+	}
 	return false;
 }
 void LLViewerMediaTexture::updateClass()
